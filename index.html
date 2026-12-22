@@ -1,0 +1,1658 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>變幻迷宮 Labyrinth — 離線試玩版</title>
+  <meta name="description" content="Ravensburger 經典桌遊《變幻迷宮》離線網頁版，支援單人對戰 AI 及本機多人輪流對戰。" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+
+    /* Tactile tabletop board aesthetics */
+    .board-frame {
+      background: linear-gradient(145deg, #2b241d 0%, #1d1814 100%);
+      box-shadow:
+        0 18px 40px -12px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 232, 194, 0.14),
+        inset 0 -2px 6px rgba(0, 0, 0, 0.5);
+      border: 1px solid rgba(212, 175, 114, 0.28);
+    }
+
+    .board-grid-bg {
+      background: #14110e;
+      box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.8);
+    }
+
+    .tile-cell {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      border-radius: 5px;
+      overflow: hidden;
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), filter 0.15s ease;
+      user-select: none;
+    }
+
+    .tile-cell.reachable {
+      cursor: pointer;
+    }
+
+    .tile-cell.reachable::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 5px;
+      background: rgba(250, 204, 21, 0.16);
+      box-shadow: inset 0 0 0 2px rgba(250, 204, 21, 0.72);
+      pointer-events: none;
+      transition: background 0.15s ease;
+    }
+
+    .tile-cell.reachable:hover::after {
+      background: rgba(250, 204, 21, 0.32);
+      box-shadow: inset 0 0 0 2.5px rgba(253, 224, 71, 0.95);
+    }
+
+    .tile-cell.path-preview::after {
+      background: rgba(56, 189, 248, 0.28) !important;
+      box-shadow: inset 0 0 0 2.5px rgba(125, 211, 252, 0.95) !important;
+    }
+
+    .tile-cell.shift-preview {
+      filter: brightness(1.18);
+      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.85);
+      z-index: 4;
+    }
+
+    .tile-cell.target-highlight::before {
+      content: '';
+      position: absolute;
+      inset: 2px;
+      border-radius: 4px;
+      border: 2px dashed rgba(251, 191, 36, 0.95);
+      pointer-events: none;
+      z-index: 5;
+      animation: pulseTarget 1.5s ease-in-out infinite;
+    }
+
+    @keyframes pulseTarget {
+      0%, 100% { opacity: 0.45; transform: scale(0.98); }
+      50% { opacity: 1; transform: scale(1); }
+    }
+
+    /* Push arrows */
+    .push-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      background: linear-gradient(180deg, #d99b38 0%, #b4731d 100%);
+      color: #1c140c;
+      border: 1px solid #f2c97d;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+      transition: transform 0.14s ease, filter 0.14s ease, opacity 0.15s ease;
+    }
+
+    .push-btn:hover:not(:disabled) {
+      filter: brightness(1.14);
+      transform: scale(1.08);
+    }
+
+    .push-btn:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    .push-btn:disabled {
+      background: #3a3129;
+      color: #7c6f64;
+      border-color: #4f4339;
+      box-shadow: none;
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+
+    .push-btn.forbidden {
+      background: rgba(185, 28, 28, 0.25);
+      color: #fca5a5;
+      border-color: rgba(248, 113, 113, 0.55);
+      opacity: 0.78;
+    }
+
+    .push-btn.ai-chosen {
+      background: linear-gradient(180deg, #fde047 0%, #eab308 100%) !important;
+      color: #1c140c !important;
+      transform: scale(1.16) !important;
+      box-shadow: 0 0 14px rgba(250, 204, 21, 0.85) !important;
+      opacity: 1 !important;
+    }
+
+    /* Pawn styling */
+    .pawn-token {
+      width: 34%;
+      height: 34%;
+      min-width: 14px;
+      min-height: 14px;
+      border-radius: 9999px;
+      border: 2px solid #ffffff;
+      box-shadow: 0 3px 6px rgba(0, 0, 0, 0.65), inset 0 2px 3px rgba(255, 255, 255, 0.45);
+      transition: transform 0.2s ease;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      font-weight: 800;
+      color: #fff;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+    }
+
+    .pawn-token.active-pawn {
+      animation: pawnBounce 1.1s ease-in-out infinite;
+      box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.85), 0 4px 10px rgba(0, 0, 0, 0.7);
+      z-index: 15;
+    }
+
+    @keyframes pawnBounce {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-3px) scale(1.12); }
+    }
+
+    /* Treasure badge on tile */
+    .treasure-medallion {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 48%;
+      height: 48%;
+      border-radius: 9999px;
+      background: radial-gradient(circle at 35% 30%, #fffbeb, #f3d59b 75%, #c79a4b 100%);
+      border: 1.5px solid #784c17;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 4;
+      font-size: clamp(13px, 2.3vw, 22px);
+      line-height: 1;
+    }
+
+    .treasure-medallion.is-current-target {
+      box-shadow: 0 0 0 2.5px #fbbf24, 0 0 12px rgba(251, 191, 36, 0.85);
+      transform: translate(-50%, -50%) scale(1.1);
+    }
+
+    /* Spare tile rotation animation */
+    .spare-tile-box {
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    /* Board outer 9x9 layout: arrows around 7x7 */
+    .board-9x9 {
+      display: grid;
+      grid-template-columns: 30px repeat(7, minmax(0, 1fr)) 30px;
+      grid-template-rows: 30px repeat(7, minmax(0, 1fr)) 30px;
+      gap: 4px;
+      width: 100%;
+      max-width: 580px;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 480px) {
+      .board-9x9 {
+        grid-template-columns: 24px repeat(7, minmax(0, 1fr)) 24px;
+        grid-template-rows: 24px repeat(7, minmax(0, 1fr)) 24px;
+        gap: 3px;
+      }
+    }
+
+    /* Toast notification */
+    .toast-enter {
+      animation: toastPop 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes toastPop {
+      from { opacity: 0; transform: translate(-50%, -10px) scale(0.95); }
+      to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen m-0 p-0">
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--card)]/95 backdrop-blur">
+    <div class="max-w-6xl mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-lg flex items-center justify-center bg-amber-600/20 border border-amber-500/40 text-lg shrink-0" aria-hidden="true">🧭</div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-bold leading-tight truncate">變幻迷宮 Labyrinth</h1>
+          <p id="header-subtitle" class="text-xs text-[var(--muted-foreground)] truncate">離線試玩版 · 單人 vs AI / 本機多人</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <span id="phase-badge" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border border-[var(--border)] bg-[var(--background)]">
+          準備開局
+        </span>
+        <button id="btn-sound" type="button" title="開關音效" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--accent)] transition cursor-pointer">
+          🔊 音效
+        </button>
+        <button id="btn-rules" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--accent)] transition cursor-pointer">
+          📖 規則
+        </button>
+        <button id="btn-new-game" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">
+          新遊戲
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Floating Toast -->
+  <div id="toast-container" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none hidden">
+    <div id="toast-msg" class="toast-enter px-4 py-2 rounded-xl shadow-lg border border-amber-400/50 bg-[#1f1a14] text-amber-100 text-xs sm:text-sm font-semibold whitespace-nowrap">
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <main class="max-w-6xl mx-auto px-3 sm:px-5 py-4 sm:py-5">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
+
+      <!-- Left / Center: Game Board -->
+      <section class="lg:col-span-7 xl:col-span-8 flex flex-col items-center">
+        <!-- Mobile phase strip -->
+        <div id="mobile-turn-strip" class="w-full max-w-[580px] mb-2.5 px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] flex items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2 min-w-0">
+            <span id="strip-pawn-dot" class="w-3.5 h-3.5 rounded-full border-2 border-white shadow shrink-0"></span>
+            <span id="strip-turn-text" class="font-semibold truncate">載入中...</span>
+          </div>
+          <span id="strip-phase-hint" class="text-[var(--muted-foreground)] shrink-0">① 推入板塊</span>
+        </div>
+
+        <!-- 7x7 Board with 12 Push Arrows -->
+        <div class="board-frame w-full max-w-[612px] rounded-2xl p-2.5 sm:p-3.5">
+          <div id="board-9x9" class="board-9x9" role="grid" aria-label="變幻迷宮 7×7 棋盤">
+            <!-- Dynamically rendered -->
+          </div>
+        </div>
+
+        <!-- Quick Legend / Shortcuts under board -->
+        <div class="w-full max-w-[612px] mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] px-1">
+          <div class="flex flex-wrap items-center gap-3">
+            <span class="inline-flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full bg-amber-500"></span> 金色箭咀：推入迷宮</span>
+            <span class="inline-flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-yellow-400/50 border border-yellow-400"></span> 亮起格：可行位置</span>
+          </div>
+          <span class="hidden sm:inline">快捷鍵：<kbd class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] font-mono">R</kbd> 旋轉板塊</span>
+        </div>
+      </section>
+
+      <!-- Right Sidebar: Controls, Target Card, Spare Tile, Players -->
+      <aside class="lg:col-span-5 xl:col-span-4 space-y-3.5">
+
+        <!-- Active Player Target Card & Action Box -->
+        <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5 sm:p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="card-player-dot" class="w-3.5 h-3.5 rounded-full border-2 border-white shadow shrink-0"></span>
+              <h2 id="card-player-name" class="text-sm font-bold truncate">玩家 1</h2>
+            </div>
+            <span id="card-progress-badge" class="text-xs font-mono px-2 py-0.5 rounded-md bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">
+              0 / 6
+            </span>
+          </div>
+
+          <!-- Current Target Treasure Display -->
+          <div id="target-card-box" class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 flex items-center gap-3">
+            <div id="target-icon" class="w-12 h-12 rounded-xl flex items-center justify-center text-2xl bg-amber-500/15 border border-amber-500/35 shrink-0">
+              👑
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs text-[var(--muted-foreground)]">目前目標任務</div>
+              <div id="target-name" class="text-sm sm:text-base font-bold truncate">皇冠</div>
+              <div id="target-sub" class="text-xs text-[var(--muted-foreground)] truncate">行到呢格就可以收集！</div>
+            </div>
+            <button id="btn-toggle-secret" type="button" class="hidden px-2 py-1 rounded-lg text-xs border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--accent)] cursor-pointer shrink-0">
+              👁️ 隱藏
+            </button>
+          </div>
+
+          <!-- Action Guidance / Stay Button -->
+          <div class="flex items-center justify-between gap-2 pt-0.5">
+            <p id="action-instruction" class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+              第一步：旋轉多出板塊，再揀一個金色箭咀推入迷宮。
+            </p>
+            <button id="btn-stay" type="button" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--accent)] transition cursor-pointer shrink-0">
+              留喺原位
+            </button>
+          </div>
+        </div>
+
+        <!-- Spare Tile Dock -->
+        <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5 sm:p-4">
+          <div class="flex items-center justify-between mb-2.5">
+            <div>
+              <h2 class="text-sm font-bold">多出板塊 (Spare Tile)</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">推入前可以自由旋轉方向</p>
+            </div>
+            <span id="spare-treasure-tag" class="hidden text-xs px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 font-medium"></span>
+          </div>
+
+          <div class="flex items-center justify-center gap-4 py-1">
+            <button id="btn-rot-left" type="button" title="逆時針旋轉 (Q)" class="px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--accent)] text-xs font-semibold transition cursor-pointer">
+              ↺ 左轉
+            </button>
+
+            <div id="spare-tile-preview" title="點擊順時針旋轉" class="spare-tile-box w-20 h-20 rounded-lg overflow-hidden border-2 border-amber-500/60 shadow-md cursor-pointer relative bg-[#14110e]">
+              <!-- SVG rendered here -->
+            </div>
+
+            <button id="btn-rot-right" type="button" title="順時針旋轉 (R / E)" class="px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--accent)] text-xs font-semibold transition cursor-pointer">
+              右轉 ↻
+            </button>
+          </div>
+        </div>
+
+        <!-- Players Roster -->
+        <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5 sm:p-4">
+          <h2 class="text-sm font-bold mb-2.5">玩家狀態</h2>
+          <div id="players-list" class="space-y-2">
+            <!-- Dynamically rendered -->
+          </div>
+        </div>
+
+        <!-- Compact Move Log -->
+        <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5 sm:p-4">
+          <h2 class="text-sm font-bold mb-2">對局紀錄</h2>
+          <ul id="move-log" class="space-y-1 text-xs text-[var(--muted-foreground)] max-h-32 overflow-y-auto pr-1">
+          </ul>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Setup Modal (Start / New Game) -->
+  <div id="setup-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs">
+    <div class="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-2xl p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-bold">開新局 · 變幻迷宮</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">選擇單人對戰 AI 或本機多人輪流玩</p>
+        </div>
+        <button id="btn-close-setup" type="button" class="hidden w-8 h-8 rounded-lg border border-[var(--border)] hover:bg-[var(--accent)] text-sm cursor-pointer">✕</button>
+      </div>
+
+      <!-- Mode Selector -->
+      <div class="space-y-1.5">
+        <label class="text-xs font-semibold text-[var(--muted-foreground)]">遊戲模式</label>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="mode-solo" type="button" class="mode-opt px-3 py-2.5 rounded-xl border text-left transition cursor-pointer">
+            <div class="text-sm font-bold">🤖 單人模式</div>
+            <div class="text-xs opacity-80">你對戰電腦 AI</div>
+          </button>
+          <button id="mode-pass" type="button" class="mode-opt px-3 py-2.5 rounded-xl border text-left transition cursor-pointer">
+            <div class="text-sm font-bold">👥 本機多人</div>
+            <div class="text-xs opacity-80">同機輪流對戰</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Player Count -->
+      <div class="space-y-1.5">
+        <label class="text-xs font-semibold text-[var(--muted-foreground)]">總人數</label>
+        <div class="grid grid-cols-3 gap-2">
+          <button data-players="2" type="button" class="pcount-opt py-2 rounded-lg border text-xs font-semibold cursor-pointer transition">2 人</button>
+          <button data-players="3" type="button" class="pcount-opt py-2 rounded-lg border text-xs font-semibold cursor-pointer transition">3 人</button>
+          <button data-players="4" type="button" class="pcount-opt py-2 rounded-lg border text-xs font-semibold cursor-pointer transition">4 人</button>
+        </div>
+      </div>
+
+      <!-- AI Difficulty (Solo only) -->
+      <div id="ai-diff-row" class="space-y-1.5">
+        <label class="text-xs font-semibold text-[var(--muted-foreground)]">AI 難度</label>
+        <div class="grid grid-cols-2 gap-2">
+          <button data-diff="easy" type="button" class="diff-opt py-2 rounded-lg border text-xs font-semibold cursor-pointer transition">🌱 輕鬆 AI</button>
+          <button data-diff="smart" type="button" class="diff-opt py-2 rounded-lg border text-xs font-semibold cursor-pointer transition">🧠 進階 AI</button>
+        </div>
+      </div>
+
+      <!-- Pass & Play Privacy Toggle (Pass mode only) -->
+      <div id="privacy-row" class="hidden items-center justify-between gap-3 p-3 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+        <div>
+          <div class="text-xs font-semibold">換人過場遮罩</div>
+          <div class="text-xs text-[var(--muted-foreground)]">防止下一位玩家偷睇你張目標寶物卡</div>
+        </div>
+        <input id="chk-privacy" type="checkbox" checked class="w-4 h-4 accent-[var(--primary)] cursor-pointer" />
+      </div>
+
+      <!-- Game Length -->
+      <div class="space-y-1.5">
+        <label class="text-xs font-semibold text-[var(--muted-foreground)]">每位玩家目標寶物數</label>
+        <div class="grid grid-cols-2 gap-2">
+          <button data-cards="quick" type="button" class="cards-opt py-2 rounded-lg border text-xs font-semibold cursor-pointer transition">⚡ 快速試玩（每人 5 張）</button>
+          <button data-cards="standard" type="button" class="cards-opt py-2 rounded-lg border text-xs font-semibold cursor-pointer transition">🏆 原版標準（24 張平分）</button>
+        </div>
+      </div>
+
+      <button id="btn-start-game" type="button" class="w-full py-2.5 rounded-xl text-sm font-bold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-95 transition cursor-pointer">
+        開始遊戲
+      </button>
+    </div>
+  </div>
+
+  <!-- Pass & Play Handoff Overlay -->
+  <div id="handoff-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div class="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 text-center space-y-4 shadow-2xl">
+      <div id="handoff-dot" class="w-12 h-12 rounded-full mx-auto border-4 border-white shadow-lg"></div>
+      <div>
+        <div class="text-xs text-[var(--muted-foreground)]">輪到下一位玩家</div>
+        <h2 id="handoff-title" class="text-xl font-bold mt-0.5">請交俾 玩家 2</h2>
+      </div>
+      <p class="text-xs text-[var(--muted-foreground)]">確認畫面已交到對方手上，再撳下面掣揭曉秘密寶物卡。</p>
+      <button id="btn-handoff-ready" type="button" class="w-full py-2.5 rounded-xl text-sm font-bold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">
+        我係呢位玩家，開始回合
+      </button>
+    </div>
+  </div>
+
+  <!-- Rules Modal -->
+  <div id="rules-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/65 backdrop-blur-xs">
+    <div class="w-full max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3.5 shadow-2xl max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-bold">📖 《變幻迷宮》遊戲規則</h2>
+        <button id="btn-close-rules" type="button" class="w-8 h-8 rounded-lg border border-[var(--border)] hover:bg-[var(--accent)] text-sm cursor-pointer">✕</button>
+      </div>
+      <div class="space-y-2.5 text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+        <p><strong class="text-[var(--foreground)]">勝利目標：</strong>依序收集齊自己手上所有秘密任務卡嘅寶物，最後第一個返到自己出發嘅彩色角落起點就贏！</p>
+        <p><strong class="text-[var(--foreground)]">每回合兩大步驟：</strong></p>
+        <ol class="list-decimal pl-5 space-y-1.5">
+          <li><strong class="text-[var(--foreground)]">推入迷宮（必做）：</strong>先旋轉「多出板塊」，再揀棋盤四邊 12 個金色箭咀其中一個推入，令成行／成列移動一格，另一邊跌出嚟嘅就會變成新嘅多出板塊。</li>
+          <li><strong class="text-[var(--foreground)]">移動棋子：</strong>棋子可以沿住暢通嘅通道行去任何連通格（唔限步數，亦可以留喺原位）。如果停喺目前目標寶物嗰格，就會自動收集並抽出下一張任務卡！</li>
+        </ol>
+        <p><strong class="text-[var(--foreground)]">兩條關鍵規則：</strong></p>
+        <ul class="list-disc pl-5 space-y-1">
+          <li><strong class="text-[var(--foreground)]">禁止即時推返轉頭：</strong>上一位玩家啱啱推出板塊嘅位置，今個回合唔可以即刻推返入去（紅色禁止標誌）。</li>
+          <li><strong class="text-[var(--foreground)]">推人出界會傳送：</strong>如果有玩家企喺被推出棋盤外嘅嗰一格，佢嘅棋子會自動「搭順風車」傳送到對面啱啱推入嘅新板塊上面！</li>
+        </ul>
+      </div>
+      <button id="btn-rules-ok" type="button" class="w-full py-2 rounded-xl text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">明白，返去玩！</button>
+    </div>
+  </div>
+
+  <!-- Victory Modal -->
+  <div id="victory-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
+    <div class="w-full max-w-sm rounded-2xl border border-amber-400/50 bg-[var(--card)] p-6 text-center space-y-4 shadow-2xl">
+      <div class="text-4xl">🏆</div>
+      <div>
+        <div class="text-xs text-amber-500 font-semibold uppercase tracking-wider">迷宮大贏家</div>
+        <h2 id="victory-title" class="text-xl font-bold mt-1">玩家 1 勝出！</h2>
+        <p id="victory-desc" class="text-xs text-[var(--muted-foreground)] mt-1">成功收集所有寶物並返到起點。</p>
+      </div>
+      <div id="victory-stats" class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 text-left text-xs space-y-1.5">
+      </div>
+      <button id="btn-play-again" type="button" class="w-full py-2.5 rounded-xl text-sm font-bold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">
+        再玩一鋪
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // ============================================================
+      // 1. CONSTANTS & AUTHENTIC RAVENSBURGER LABYRINTH DATA
+      // ============================================================
+      // Directions: 0 = N, 1 = E, 2 = S, 3 = W
+      const DIRS = [
+        { dr: -1, dc: 0, bit: 1 }, // N
+        { dr: 0, dc: 1, bit: 2 },  // E
+        { dr: 1, dc: 0, bit: 4 },  // S
+        { dr: 0, dc: -1, bit: 8 }  // W
+      ];
+
+      // Base open sides at rotation 0:
+      // I: N, S
+      // L: N, E
+      // T: E, S, W (points down, flat top)
+      const BASE_OPENINGS = {
+        I: [true, false, true, false],
+        L: [true, true, false, false],
+        T: [false, true, true, true]
+      };
+
+      function getOpenings(type, rot) {
+        const base = BASE_OPENINGS[type];
+        const r = ((rot % 4) + 4) % 4;
+        const out = [false, false, false, false];
+        for (let i = 0; i < 4; i++) {
+          out[(i + r) % 4] = base[i];
+        }
+        return out;
+      }
+
+      const TREASURES = [
+        // 12 Fixed Treasures
+        { id: 'helmet',     name: '騎士頭盔', icon: '🪖', fixed: true,  r: 0, c: 2 },
+        { id: 'candle',     name: '金燭台',   icon: '🕯️', fixed: true,  r: 0, c: 4 },
+        { id: 'sword',      name: '聖劍',     icon: '🗡️', fixed: true,  r: 2, c: 0 },
+        { id: 'emerald',    name: '綠寶石',   icon: '💎', fixed: true,  r: 2, c: 2 },
+        { id: 'chest',      name: '藏寶箱',   icon: '🧰', fixed: true,  r: 2, c: 4 },
+        { id: 'ring',       name: '魔戒',     icon: '💍', fixed: true,  r: 2, c: 6 },
+        { id: 'skull',      name: '骷髏頭',   icon: '💀', fixed: true,  r: 4, c: 0 },
+        { id: 'keys',       name: '鑰匙串',   icon: '🗝️', fixed: true,  r: 4, c: 2 },
+        { id: 'crown',      name: '黃金皇冠', icon: '👑', fixed: true,  r: 4, c: 4 },
+        { id: 'map',        name: '藏寶圖',   icon: '🗺️', fixed: true,  r: 4, c: 6 },
+        { id: 'gold',       name: '金幣袋',   icon: '💰', fixed: true,  r: 6, c: 2 },
+        { id: 'book',       name: '魔法書',   icon: '📖', fixed: true,  r: 6, c: 4 },
+        // 6 Movable L Treasures
+        { id: 'owl',        name: '貓頭鷹',   icon: '🦉', fixed: false, tileType: 'L' },
+        { id: 'spider',     name: '黑蜘蛛',   icon: '🕷️', fixed: false, tileType: 'L' },
+        { id: 'scarab',     name: '聖甲蟲',   icon: '🪲', fixed: false, tileType: 'L' },
+        { id: 'moth',       name: '夜蛾',     icon: '🦋', fixed: false, tileType: 'L' },
+        { id: 'mouse',      name: '小老鼠',   icon: '🐭', fixed: false, tileType: 'L' },
+        { id: 'lizard',     name: '綠蜥蜴',   icon: '🦎', fixed: false, tileType: 'L' },
+        // 6 Movable T Treasures
+        { id: 'ghost',      name: '小幽靈',   icon: '👻', fixed: false, tileType: 'T' },
+        { id: 'genie',      name: '神燈精靈', icon: '🧞', fixed: false, tileType: 'T' },
+        { id: 'dragon',     name: '噴火龍',   icon: '🐉', fixed: false, tileType: 'T' },
+        { id: 'bat',        name: '吸血蝙蝠', icon: '🦇', fixed: false, tileType: 'T' },
+        { id: 'troll',      name: '石巨魔',   icon: '👹', fixed: false, tileType: 'T' },
+        { id: 'witch',      name: '女巫',     icon: '🧙', fixed: false, tileType: 'T' }
+      ];
+
+      const TREASURE_MAP = Object.fromEntries(TREASURES.map(t => [t.id, t]));
+
+      // Fixed 16 board tiles (r, c even)
+      // Rotations for L: 0=[N,E], 1=[E,S], 2=[S,W], 3=[W,N]
+      // Rotations for T: 0=[E,S,W], 1=[S,W,N], 2=[W,N,E], 3=[N,E,S]
+      const FIXED_TILES = [
+        { r: 0, c: 0, type: 'L', rot: 1, startCorner: 0 },
+        { r: 0, c: 2, type: 'T', rot: 0, treasure: 'helmet' },
+        { r: 0, c: 4, type: 'T', rot: 0, treasure: 'candle' },
+        { r: 0, c: 6, type: 'L', rot: 2, startCorner: 1 },
+
+        { r: 2, c: 0, type: 'T', rot: 3, treasure: 'sword' },
+        { r: 2, c: 2, type: 'T', rot: 3, treasure: 'emerald' },
+        { r: 2, c: 4, type: 'T', rot: 0, treasure: 'chest' },
+        { r: 2, c: 6, type: 'T', rot: 1, treasure: 'ring' },
+
+        { r: 4, c: 0, type: 'T', rot: 3, treasure: 'skull' },
+        { r: 4, c: 2, type: 'T', rot: 2, treasure: 'keys' },
+        { r: 4, c: 4, type: 'T', rot: 1, treasure: 'crown' },
+        { r: 4, c: 6, type: 'T', rot: 1, treasure: 'map' },
+
+        { r: 6, c: 0, type: 'L', rot: 0, startCorner: 2 },
+        { r: 6, c: 2, type: 'T', rot: 2, treasure: 'gold' },
+        { r: 6, c: 4, type: 'T', rot: 2, treasure: 'book' },
+        { r: 6, c: 6, type: 'L', rot: 3, startCorner: 3 }
+      ];
+
+      const PLAYER_PRESETS = [
+        { id: 0, label: '紅', color: '#e11d48', corner: { r: 0, c: 0 }, cornerName: '左上紅角' },
+        { id: 1, label: '藍', color: '#2563eb', corner: { r: 0, c: 6 }, cornerName: '右上藍角' },
+        { id: 2, label: '綠', color: '#16a34a', corner: { r: 6, c: 0 }, cornerName: '左下綠角' },
+        { id: 3, label: '黃', color: '#d97706', corner: { r: 6, c: 6 }, cornerName: '右下黃角' }
+      ];
+
+      // 12 push positions around the 7x7 board
+      const PUSH_ARROWS = [
+        // Top -> push Down (dir: 'down')
+        { id: 'T1', dir: 'down',  index: 1, gridR: 0, gridC: 2, symbol: '▼', opposite: 'B1', label: '第 2 直行向下推' },
+        { id: 'T3', dir: 'down',  index: 3, gridR: 0, gridC: 4, symbol: '▼', opposite: 'B3', label: '第 4 直行向下推' },
+        { id: 'T5', dir: 'down',  index: 5, gridR: 0, gridC: 6, symbol: '▼', opposite: 'B5', label: '第 6 直行向下推' },
+        // Bottom -> push Up (dir: 'up')
+        { id: 'B1', dir: 'up',    index: 1, gridR: 8, gridC: 2, symbol: '▲', opposite: 'T1', label: '第 2 直行向上推' },
+        { id: 'B3', dir: 'up',    index: 3, gridR: 8, gridC: 4, symbol: '▲', opposite: 'T3', label: '第 4 直行向上推' },
+        { id: 'B5', dir: 'up',    index: 5, gridR: 8, gridC: 6, symbol: '▲', opposite: 'T5', label: '第 6 直行向上推' },
+        // Left -> push Right (dir: 'right')
+        { id: 'L1', dir: 'right', index: 1, gridR: 2, gridC: 0, symbol: '▶', opposite: 'R1', label: '第 2 橫行向右推' },
+        { id: 'L3', dir: 'right', index: 3, gridR: 4, gridC: 0, symbol: '▶', opposite: 'R3', label: '第 4 橫行向右推' },
+        { id: 'L5', dir: 'right', index: 5, gridR: 6, gridC: 0, symbol: '▶', opposite: 'R5', label: '第 6 橫行向右推' },
+        // Right -> push Left (dir: 'left')
+        { id: 'R1', dir: 'left',  index: 1, gridR: 2, gridC: 8, symbol: '◀', opposite: 'L1', label: '第 2 橫行向左推' },
+        { id: 'R3', dir: 'left',  index: 3, gridR: 4, gridC: 8, symbol: '◀', opposite: 'L3', label: '第 4 橫行向左推' },
+        { id: 'R5', dir: 'left',  index: 5, gridR: 6, gridC: 8, symbol: '◀', opposite: 'L5', label: '第 6 橫行向左推' }
+      ];
+
+      // ============================================================
+      // 2. SOUND SYNTHESIZER (WEB AUDIO API, ZERO EXTERNAL FILES)
+      // ============================================================
+      let soundEnabled = true;
+      let audioCtx = null;
+      function getAudio() {
+        if (!soundEnabled) return null;
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        return audioCtx;
+      }
+
+      function playSound(kind) {
+        const ctx = getAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        if (kind === 'rotate') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(340, now);
+          osc.frequency.exponentialRampToValueAtTime(520, now + 0.06);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+          osc.start(now);
+          osc.stop(now + 0.07);
+        } else if (kind === 'slide') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(160, now);
+          osc.frequency.exponentialRampToValueAtTime(85, now + 0.16);
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+          osc.start(now);
+          osc.stop(now + 0.18);
+        } else if (kind === 'step') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(480, now);
+          osc.frequency.exponentialRampToValueAtTime(600, now + 0.045);
+          gain.gain.setValueAtTime(0.06, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+          osc.start(now);
+          osc.stop(now + 0.05);
+        } else if (kind === 'treasure') {
+          [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type = 'triangle';
+            o.connect(g);
+            g.connect(ctx.destination);
+            const t = now + idx * 0.07;
+            o.frequency.setValueAtTime(freq, t);
+            g.gain.setValueAtTime(0.11, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+            o.start(t);
+            o.stop(t + 0.23);
+          });
+        } else if (kind === 'win') {
+          [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((freq, idx) => {
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type = 'triangle';
+            o.connect(g);
+            g.connect(ctx.destination);
+            const t = now + idx * 0.1;
+            o.frequency.setValueAtTime(freq, t);
+            g.gain.setValueAtTime(0.13, t);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+            o.start(t);
+            o.stop(t + 0.36);
+          });
+        }
+      }
+
+      // ============================================================
+      // 3. GAME STATE & SETUP CONFIG
+      // ============================================================
+      const config = {
+        mode: 'solo',         // 'solo' | 'pass'
+        playerCount: 2,       // 2 | 3 | 4
+        aiDiff: 'smart',      // 'easy' | 'smart'
+        cardsMode: 'quick',   // 'quick' (5 each) | 'standard' (24 / n)
+        privacyScreen: true
+      };
+
+      let state = null;
+      let hoverArrowId = null;
+      let hoverPath = [];
+      let hideSecretCard = false;
+      let aiTimer = null;
+
+      function shuffle(arr) {
+        const a = [...arr];
+        for (let i = a.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [a[i], a[j]] = [a[j], a[i]];
+        }
+        return a;
+      }
+
+      function createNewGame() {
+        if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+        hoverArrowId = null;
+        hoverPath = [];
+        hideSecretCard = false;
+
+        // Build 7x7 board
+        const board = Array.from({ length: 7 }, () => Array(7).fill(null));
+        for (const ft of FIXED_TILES) {
+          board[ft.r][ft.c] = {
+            type: ft.type,
+            rot: ft.rot,
+            fixed: true,
+            treasure: ft.treasure || null,
+            startCorner: ft.startCorner !== undefined ? ft.startCorner : null
+          };
+        }
+
+        // Build 34 movable tiles
+        const movablePool = [];
+        for (let i = 0; i < 12; i++) movablePool.push({ type: 'I', fixed: false, treasure: null });
+        for (let i = 0; i < 10; i++) movablePool.push({ type: 'L', fixed: false, treasure: null });
+        for (const t of TREASURES) {
+          if (!t.fixed) {
+            movablePool.push({ type: t.tileType, fixed: false, treasure: t.id });
+          }
+        }
+
+        const shuffledMovable = shuffle(movablePool).map(tile => ({
+          ...tile,
+          rot: Math.floor(Math.random() * 4),
+          startCorner: null
+        }));
+
+        let idx = 0;
+        for (let r = 0; r < 7; r++) {
+          for (let c = 0; c < 7; c++) {
+            if (!board[r][c]) {
+              board[r][c] = shuffledMovable[idx++];
+            }
+          }
+        }
+        const spare = shuffledMovable[idx];
+
+        // Deal treasure cards
+        const deck = shuffle(TREASURES.map(t => t.id));
+        const cardsPerPlayer = config.cardsMode === 'quick'
+          ? 5
+          : Math.floor(24 / config.playerCount);
+
+        const players = [];
+        for (let i = 0; i < config.playerCount; i++) {
+          const preset = PLAYER_PRESETS[i];
+          const isAI = config.mode === 'solo' && i > 0;
+          const hand = deck.slice(i * cardsPerPlayer, (i + 1) * cardsPerPlayer);
+          players.push({
+            id: i,
+            name: isAI ? `電腦 AI ${i}` : (config.mode === 'solo' ? '你' : `玩家 ${i + 1}`),
+            isAI,
+            color: preset.color,
+            label: preset.label,
+            cornerName: preset.cornerName,
+            startR: preset.corner.r,
+            startC: preset.corner.c,
+            r: preset.corner.r,
+            c: preset.corner.c,
+            cards: hand,
+            cardIdx: 0,
+            totalCards: hand.length
+          });
+        }
+
+        state = {
+          board,
+          spare,
+          players,
+          currentPlayer: 0,
+          phase: 'SHIFT', // 'SHIFT' | 'MOVE' | 'ANIMATING' | 'GAMEOVER'
+          forbiddenArrowId: null,
+          reachableMap: new Map(), // key "r,c" -> path array
+          turnCount: 1,
+          logs: [`開局！每人需收集 ${cardsPerPlayer} 件寶物再返起點。`],
+          winner: null,
+          aiHighlightArrow: null
+        };
+
+        document.getElementById('setup-modal').classList.add('hidden');
+        document.getElementById('btn-close-setup').classList.remove('hidden');
+        document.getElementById('victory-modal').classList.add('hidden');
+        document.getElementById('handoff-modal').classList.add('hidden');
+
+        updateHeaderSubtitle();
+        renderAll();
+      }
+
+      function updateHeaderSubtitle() {
+        const sub = document.getElementById('header-subtitle');
+        if (config.mode === 'solo') {
+          sub.textContent = `單人模式 · vs ${config.playerCount - 1} 位${config.aiDiff === 'smart' ? '進階' : '輕鬆'} AI`;
+        } else {
+          sub.textContent = `本機多人模式 · ${config.playerCount} 位玩家輪流對戰`;
+        }
+      }
+
+      // ============================================================
+      // 4. CORE LABYRINTH MECHANICS (PURE LOGIC + BOARD MUTATION)
+      // ============================================================
+      function simulateShift(board, spare, players, arrowId) {
+        const arrow = PUSH_ARROWS.find(a => a.id === arrowId);
+        const newBoard = board.map(row => row.slice());
+        const newPlayers = players.map(p => ({ ...p }));
+        let pushedOut;
+
+        if (arrow.dir === 'down') {
+          const c = arrow.index;
+          pushedOut = newBoard[6][c];
+          for (let r = 6; r > 0; r--) newBoard[r][c] = newBoard[r - 1][c];
+          newBoard[0][c] = spare;
+          for (const p of newPlayers) {
+            if (p.c === c) p.r = (p.r + 1) % 7;
+          }
+        } else if (arrow.dir === 'up') {
+          const c = arrow.index;
+          pushedOut = newBoard[0][c];
+          for (let r = 0; r < 6; r++) newBoard[r][c] = newBoard[r + 1][c];
+          newBoard[6][c] = spare;
+          for (const p of newPlayers) {
+            if (p.c === c) p.r = (p.r + 6) % 7;
+          }
+        } else if (arrow.dir === 'right') {
+          const r = arrow.index;
+          pushedOut = newBoard[r][6];
+          for (let c = 6; c > 0; c--) newBoard[r][c] = newBoard[r][c - 1];
+          newBoard[r][0] = spare;
+          for (const p of newPlayers) {
+            if (p.r === r) p.c = (p.c + 1) % 7;
+          }
+        } else if (arrow.dir === 'left') {
+          const r = arrow.index;
+          pushedOut = newBoard[r][0];
+          for (let c = 0; c < 6; c++) newBoard[r][c] = newBoard[r][c + 1];
+          newBoard[r][6] = spare;
+          for (const p of newPlayers) {
+            if (p.r === r) p.c = (p.c + 6) % 7;
+          }
+        }
+
+        return {
+          board: newBoard,
+          spare: pushedOut,
+          players: newPlayers,
+          forbiddenArrowId: arrow.opposite
+        };
+      }
+
+      function computeReachable(board, startR, startC) {
+        const visited = new Map(); // "r,c" -> array of {r,c}
+        const queue = [{ r: startR, c: startC, path: [{ r: startR, c: startC }] }];
+        visited.set(`${startR},${startC}`, [{ r: startR, c: startC }]);
+
+        while (queue.length > 0) {
+          const cur = queue.shift();
+          const curOpen = getOpenings(board[cur.r][cur.c].type, board[cur.r][cur.c].rot);
+
+          for (let d = 0; d < 4; d++) {
+            if (!curOpen[d]) continue;
+            const nr = cur.r + DIRS[d].dr;
+            const nc = cur.c + DIRS[d].dc;
+            if (nr < 0 || nr >= 7 || nc < 0 || nc >= 7) continue;
+            const key = `${nr},${nc}`;
+            if (visited.has(key)) continue;
+
+            const nextOpen = getOpenings(board[nr][nc].type, board[nr][nc].rot);
+            const opp = (d + 2) % 4;
+            if (!nextOpen[opp]) continue;
+
+            const nextPath = [...cur.path, { r: nr, c: nc }];
+            visited.set(key, nextPath);
+            queue.push({ r: nr, c: nc, path: nextPath });
+          }
+        }
+        return visited;
+      }
+
+      function findTargetCoords(board, player) {
+        if (player.cardIdx >= player.totalCards) {
+          return { r: player.startR, c: player.startC, isHome: true };
+        }
+        const targetId = player.cards[player.cardIdx];
+        for (let r = 0; r < 7; r++) {
+          for (let c = 0; c < 7; c++) {
+            if (board[r][c].treasure === targetId) {
+              return { r, c, isHome: false, treasureId: targetId };
+            }
+          }
+        }
+        // Target is currently on the spare tile!
+        return null;
+      }
+
+      // ============================================================
+      // 5. PLAYER ACTIONS & TURN FLOW
+      // ============================================================
+      function rotateSpare(delta) {
+        if (!state || state.phase !== 'SHIFT') return;
+        const cp = state.players[state.currentPlayer];
+        if (cp.isAI) return;
+        state.spare.rot = (state.spare.rot + delta + 4) % 4;
+        playSound('rotate');
+        renderSpareTile();
+      }
+
+      function executePush(arrowId) {
+        if (!state || (state.phase !== 'SHIFT' && state.phase !== 'ANIMATING')) return;
+        if (arrowId === state.forbiddenArrowId) {
+          showToast('唔可以即刻推返上一手推出嘅位置！');
+          return;
+        }
+        const arrow = PUSH_ARROWS.find(a => a.id === arrowId);
+        const cp = state.players[state.currentPlayer];
+
+        const sim = simulateShift(state.board, state.spare, state.players, arrowId);
+        state.board = sim.board;
+        state.spare = sim.spare;
+        state.players = sim.players;
+        state.forbiddenArrowId = sim.forbiddenArrowId;
+        state.aiHighlightArrow = null;
+        hoverArrowId = null;
+
+        playSound('slide');
+        addLog(`${cp.name}：${arrow.label}`);
+
+        const movedPlayer = state.players[state.currentPlayer];
+        state.reachableMap = computeReachable(state.board, movedPlayer.r, movedPlayer.c);
+        state.phase = 'MOVE';
+        renderAll();
+      }
+
+      function executeMove(targetR, targetC) {
+        if (!state || state.phase !== 'MOVE') return;
+        const key = `${targetR},${targetC}`;
+        const path = state.reachableMap.get(key);
+        if (!path) return;
+
+        const cp = state.players[state.currentPlayer];
+        state.phase = 'ANIMATING';
+        hoverPath = [];
+        renderAll();
+
+        // Step-by-step walk animation
+        let stepIdx = 1;
+        function nextStep() {
+          if (stepIdx < path.length) {
+            cp.r = path[stepIdx].r;
+            cp.c = path[stepIdx].c;
+            playSound('step');
+            renderBoard();
+            stepIdx++;
+            setTimeout(nextStep, path.length > 8 ? 65 : 105);
+          } else {
+            finishMove();
+          }
+        }
+        if (path.length <= 1) {
+          finishMove();
+        } else {
+          nextStep();
+        }
+      }
+
+      function finishMove() {
+        const cp = state.players[state.currentPlayer];
+        const landedTile = state.board[cp.r][cp.c];
+
+        // Check treasure collection
+        if (cp.cardIdx < cp.totalCards) {
+          const targetId = cp.cards[cp.cardIdx];
+          if (landedTile.treasure === targetId) {
+            const tInfo = TREASURE_MAP[targetId];
+            cp.cardIdx++;
+            playSound('treasure');
+            const remaining = cp.totalCards - cp.cardIdx;
+            const msg = remaining > 0
+              ? `${cp.name} 收集到 ${tInfo.icon} ${tInfo.name}！（尚餘 ${remaining} 件）`
+              : `${cp.name} 搵齊所有寶物！快啲返去 ${cp.cornerName} 贏出！`;
+            showToast(msg);
+            addLog(`✨ ${msg}`);
+          }
+        } else {
+          // Check returning home to win
+          if (cp.r === cp.startR && cp.c === cp.startC) {
+            state.phase = 'GAMEOVER';
+            state.winner = cp;
+            playSound('win');
+            addLog(`🏆 ${cp.name} 返到起點，贏得今局！`);
+            renderAll();
+            showVictoryModal();
+            return;
+          }
+        }
+
+        // Advance to next player
+        state.currentPlayer = (state.currentPlayer + 1) % state.players.length;
+        if (state.currentPlayer === 0) state.turnCount++;
+        state.phase = 'SHIFT';
+        state.reachableMap = new Map();
+        hideSecretCard = false;
+
+        renderAll();
+
+        const nextP = state.players[state.currentPlayer];
+        if (nextP.isAI) {
+          runAITurn();
+        } else if (config.mode === 'pass' && config.privacyScreen) {
+          showHandoffModal(nextP);
+        }
+      }
+
+      // ============================================================
+      // 6. AI ENGINE (EASY & SMART HEURISTIC)
+      // ============================================================
+      function runAITurn() {
+        if (!state || state.phase !== 'SHIFT') return;
+        const aiPlayer = state.players[state.currentPlayer];
+        if (!aiPlayer.isAI) return;
+
+        // Evaluate all legal (arrow, rotation) combinations
+        const candidates = [];
+
+        for (const arrow of PUSH_ARROWS) {
+          if (arrow.id === state.forbiddenArrowId) continue;
+
+          const rotCount = state.spare.type === 'I' ? 2 : 4;
+          for (let rot = 0; rot < rotCount; rot++) {
+            const testSpare = { ...state.spare, rot };
+            const sim = simulateShift(state.board, testSpare, state.players, arrow.id);
+            const simAI = sim.players[state.currentPlayer];
+            const reach = computeReachable(sim.board, simAI.r, simAI.c);
+            const target = findTargetCoords(sim.board, simAI);
+
+            let bestCell = { r: simAI.r, c: simAI.c };
+            let score = -1e9;
+
+            for (const [key, path] of reach.entries()) {
+              const [r, c] = key.split(',').map(Number);
+              let cellScore = 0;
+
+              if (target && r === target.r && c === target.c) {
+                cellScore += 10000; // Direct hit!
+              } else if (target) {
+                const dist = Math.abs(r - target.r) + Math.abs(c - target.c);
+                cellScore -= dist * 45;
+              } else {
+                // Target is on spare tile -> stay central
+                const centerDist = Math.abs(r - 3) + Math.abs(c - 3);
+                cellScore -= centerDist * 20;
+              }
+
+              // Connectivity bonus
+              cellScore += Math.min(reach.size, 18) * 3.5;
+
+              // Slight preference for moving if not already on best spot
+              if (r === simAI.r && c === simAI.c) cellScore -= 4;
+
+              // Slight randomness so AI isn't robotic
+              cellScore += Math.random() * (config.aiDiff === 'easy' ? 75 : 8);
+
+              if (cellScore > score) {
+                score = cellScore;
+                bestCell = { r, c };
+              }
+            }
+
+            candidates.push({ arrowId: arrow.id, rot, bestCell, score });
+          }
+        }
+
+        candidates.sort((a, b) => b.score - a.score);
+
+        // Easy AI picks from top 5 if no direct win, Smart AI picks the best
+        let chosen = candidates[0];
+        if (config.aiDiff === 'easy' && chosen.score < 9000) {
+          const pool = candidates.slice(0, Math.min(6, candidates.length));
+          chosen = pool[Math.floor(Math.random() * pool.length)];
+        }
+
+        // Animated AI sequence
+        state.phase = 'ANIMATING';
+        renderAll();
+
+        aiTimer = setTimeout(() => {
+          if (!state) return;
+          state.spare.rot = chosen.rot;
+          state.aiHighlightArrow = chosen.arrowId;
+          playSound('rotate');
+          renderSpareTile();
+          renderBoard();
+
+          aiTimer = setTimeout(() => {
+            if (!state) return;
+            executePush(chosen.arrowId);
+
+            aiTimer = setTimeout(() => {
+              if (!state) return;
+              executeMove(chosen.bestCell.r, chosen.bestCell.c);
+            }, 420);
+          }, 460);
+        }, 380);
+      }
+
+      // ============================================================
+      // 7. SVG TILE RENDERER (STONE WALLS + WARM PARCHMENT PATHS)
+      // ============================================================
+      function createTileSVG(tile) {
+        const open = getOpenings(tile.type, tile.rot); // [N, E, S, W]
+        // 100x100 viewBox; path runs from 30..70 (40px wide)
+        let paths = `<rect x="30" y="30" width="40" height="40" rx="6" fill="#e8d6b3" />`;
+        if (open[0]) paths += `<rect x="30" y="0" width="40" height="50" fill="#e8d6b3" />`;
+        if (open[1]) paths += `<rect x="50" y="30" width="50" height="40" fill="#e8d6b3" />`;
+        if (open[2]) paths += `<rect x="30" y="50" width="40" height="50" fill="#e8d6b3" />`;
+        if (open[3]) paths += `<rect x="0" y="30" width="50" height="40" fill="#e8d6b3" />`;
+
+        // Subtle inner stone curb lines along corridors
+        let curbs = '';
+        if (open[0]) curbs += `<line x1="30" y1="0" x2="30" y2="30" stroke="#9e8259" stroke-width="2.5"/><line x1="70" y1="0" x2="70" y2="30" stroke="#9e8259" stroke-width="2.5"/>`;
+        if (open[1]) curbs += `<line x1="70" y1="30" x2="100" y2="30" stroke="#9e8259" stroke-width="2.5"/><line x1="70" y1="70" x2="100" y2="70" stroke="#9e8259" stroke-width="2.5"/>`;
+        if (open[2]) curbs += `<line x1="30" y1="70" x2="30" y2="100" stroke="#9e8259" stroke-width="2.5"/><line x1="70" y1="70" x2="70" y2="100" stroke="#9e8259" stroke-width="2.5"/>`;
+        if (open[3]) curbs += `<line x1="0" y1="30" x2="30" y2="30" stroke="#9e8259" stroke-width="2.5"/><line x1="0" y1="70" x2="30" y2="70" stroke="#9e8259" stroke-width="2.5"/>`;
+
+        // Stone wall blocks & corner accents
+        const wallFill = tile.fixed ? '#4b4036' : '#574a3e';
+        const wallBevel = tile.fixed ? '#372e26' : '#40352c';
+
+        // Fixed brass rivets in corners
+        const rivets = tile.fixed ? `
+          <circle cx="11" cy="11" r="3.2" fill="#b48a4e" stroke="#2c2219" stroke-width="1"/>
+          <circle cx="89" cy="11" r="3.2" fill="#b48a4e" stroke="#2c2219" stroke-width="1"/>
+          <circle cx="11" cy="89" r="3.2" fill="#b48a4e" stroke="#2c2219" stroke-width="1"/>
+          <circle cx="89" cy="89" r="3.2" fill="#b48a4e" stroke="#2c2219" stroke-width="1"/>
+        ` : '';
+
+        // Start corner home emblem
+        let startBadge = '';
+        if (tile.startCorner !== null && tile.startCorner !== undefined) {
+          const preset = PLAYER_PRESETS[tile.startCorner];
+          startBadge = `
+            <circle cx="50" cy="50" r="18" fill="${preset.color}" fill-opacity="0.24" stroke="${preset.color}" stroke-width="3.5"/>
+            <circle cx="50" cy="50" r="6" fill="${preset.color}"/>
+          `;
+        }
+
+        return `
+          <svg viewBox="0 0 100 100" class="w-full h-full block" aria-hidden="true">
+            <rect width="100" height="100" fill="${wallFill}" />
+            <rect x="2" y="2" width="96" height="96" fill="none" stroke="${wallBevel}" stroke-width="4" rx="4"/>
+            ${paths}
+            ${curbs}
+            ${rivets}
+            ${startBadge}
+          </svg>
+        `;
+      }
+
+      // ============================================================
+      // 8. UI RENDERING
+      // ============================================================
+      function renderAll() {
+        if (!state) return;
+        renderBoard();
+        renderSpareTile();
+        renderSidePanel();
+      }
+
+      function renderBoard() {
+        const gridEl = document.getElementById('board-9x9');
+        gridEl.innerHTML = '';
+
+        const cp = state.players[state.currentPlayer];
+        const canHumanPush = state.phase === 'SHIFT' && !cp.isAI;
+        const canHumanMove = state.phase === 'MOVE' && !cp.isAI;
+
+        // Current human viewer's target (only highlight on board if current player is human and card isn't hidden)
+        let activeTargetId = null;
+        let activeHomeCorner = null;
+        if (!cp.isAI && !hideSecretCard) {
+          if (cp.cardIdx < cp.totalCards) {
+            activeTargetId = cp.cards[cp.cardIdx];
+          } else {
+            activeHomeCorner = cp.id;
+          }
+        }
+
+        const arrowMap = new Map(PUSH_ARROWS.map(a => [`${a.gridR},${a.gridC}`, a]));
+        const hoverPathSet = new Set(hoverPath.map(pt => `${pt.r},${pt.c}`));
+        const hoveredArrow = hoverArrowId ? PUSH_ARROWS.find(a => a.id === hoverArrowId) : null;
+
+        for (let gr = 0; gr < 9; gr++) {
+          for (let gc = 0; gc < 9; gc++) {
+            const isBoardCell = gr >= 1 && gr <= 7 && gc >= 1 && gc <= 7;
+
+            if (isBoardCell) {
+              const r = gr - 1;
+              const c = gc - 1;
+              const tile = state.board[r][c];
+              const key = `${r},${c}`;
+
+              const cell = document.createElement('div');
+              cell.className = 'tile-cell';
+              cell.innerHTML = createTileSVG(tile);
+
+              // Shift preview highlight
+              if (hoveredArrow) {
+                const inShiftLine =
+                  ((hoveredArrow.dir === 'up' || hoveredArrow.dir === 'down') && c === hoveredArrow.index) ||
+                  ((hoveredArrow.dir === 'left' || hoveredArrow.dir === 'right') && r === hoveredArrow.index);
+                if (inShiftLine) cell.classList.add('shift-preview');
+              }
+
+              // Highlight target tile
+              if (activeTargetId && tile.treasure === activeTargetId) {
+                cell.classList.add('target-highlight');
+              } else if (activeHomeCorner !== null && tile.startCorner === activeHomeCorner) {
+                cell.classList.add('target-highlight');
+              }
+
+              // Reachable & path preview
+              if (canHumanMove && state.reachableMap.has(key)) {
+                cell.classList.add('reachable');
+                if (hoverPathSet.has(key)) cell.classList.add('path-preview');
+
+                cell.addEventListener('mouseenter', () => {
+                  hoverPath = state.reachableMap.get(key) || [];
+                  updatePathPreviewClasses();
+                });
+                cell.addEventListener('mouseleave', () => {
+                  hoverPath = [];
+                  updatePathPreviewClasses();
+                });
+                cell.addEventListener('click', () => executeMove(r, c));
+              }
+
+              // Treasure medallion
+              if (tile.treasure) {
+                const tInfo = TREASURE_MAP[tile.treasure];
+                const med = document.createElement('div');
+                med.className = 'treasure-medallion';
+                if (activeTargetId === tile.treasure) med.classList.add('is-current-target');
+                med.textContent = tInfo.icon;
+                med.title = tInfo.name;
+                cell.appendChild(med);
+              }
+
+              // Pawns standing on this tile
+              const herePlayers = state.players.filter(p => p.r === r && p.c === c);
+              if (herePlayers.length > 0) {
+                const pawnWrap = document.createElement('div');
+                pawnWrap.className = 'absolute inset-0 flex flex-wrap items-center justify-center gap-0.5 p-1 pointer-events-none z-10';
+                for (const p of herePlayers) {
+                  const tok = document.createElement('div');
+                  tok.className = 'pawn-token' + (p.id === state.currentPlayer ? ' active-pawn' : '');
+                  tok.style.background = p.color;
+                  tok.textContent = p.isAI ? 'AI' : (p.id + 1);
+                  pawnWrap.appendChild(tok);
+                }
+                cell.appendChild(pawnWrap);
+              }
+
+              cell.dataset.r = r;
+              cell.dataset.c = c;
+              gridEl.appendChild(cell);
+            } else {
+              // Border cell: either push arrow or empty spacer
+              const arrow = arrowMap.get(`${gr},${gc}`);
+              if (arrow) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'push-btn text-[10px] sm:text-xs font-bold';
+                const isForbidden = arrow.id === state.forbiddenArrowId;
+                const isAIChosen = arrow.id === state.aiHighlightArrow;
+
+                if (isAIChosen) btn.classList.add('ai-chosen');
+                if (isForbidden) {
+                  btn.classList.add('forbidden');
+                  btn.textContent = '✕';
+                  btn.title = '禁止：唔可以即時推返上一手位置';
+                  btn.disabled = true;
+                } else {
+                  btn.textContent = arrow.symbol;
+                  btn.title = arrow.label;
+                  btn.disabled = !canHumanPush;
+                }
+
+                if (canHumanPush && !isForbidden) {
+                  btn.addEventListener('mouseenter', () => {
+                    hoverArrowId = arrow.id;
+                    updateShiftPreviewClasses();
+                  });
+                  btn.addEventListener('mouseleave', () => {
+                    hoverArrowId = null;
+                    updateShiftPreviewClasses();
+                  });
+                  btn.addEventListener('click', () => executePush(arrow.id));
+                }
+                gridEl.appendChild(btn);
+              } else {
+                const spacer = document.createElement('div');
+                gridEl.appendChild(spacer);
+              }
+            }
+          }
+        }
+      }
+
+      function updateShiftPreviewClasses() {
+        const hoveredArrow = hoverArrowId ? PUSH_ARROWS.find(a => a.id === hoverArrowId) : null;
+        document.querySelectorAll('#board-9x9 .tile-cell').forEach(el => {
+          const r = Number(el.dataset.r);
+          const c = Number(el.dataset.c);
+          const inLine = hoveredArrow && (
+            ((hoveredArrow.dir === 'up' || hoveredArrow.dir === 'down') && c === hoveredArrow.index) ||
+            ((hoveredArrow.dir === 'left' || hoveredArrow.dir === 'right') && r === hoveredArrow.index)
+          );
+          el.classList.toggle('shift-preview', Boolean(inLine));
+        });
+      }
+
+      function updatePathPreviewClasses() {
+        const set = new Set(hoverPath.map(pt => `${pt.r},${pt.c}`));
+        document.querySelectorAll('#board-9x9 .tile-cell').forEach(el => {
+          const key = `${el.dataset.r},${el.dataset.c}`;
+          el.classList.toggle('path-preview', set.has(key));
+        });
+      }
+
+      function renderSpareTile() {
+        const box = document.getElementById('spare-tile-preview');
+        box.innerHTML = createTileSVG(state.spare);
+
+        const tag = document.getElementById('spare-treasure-tag');
+        if (state.spare.treasure) {
+          const t = TREASURE_MAP[state.spare.treasure];
+          const med = document.createElement('div');
+          med.className = 'treasure-medallion';
+          med.textContent = t.icon;
+          box.appendChild(med);
+
+          tag.textContent = `${t.icon} ${t.name}`;
+          tag.classList.remove('hidden');
+        } else {
+          tag.classList.add('hidden');
+        }
+
+        const cp = state.players[state.currentPlayer];
+        const canRotate = state.phase === 'SHIFT' && !cp.isAI;
+        document.getElementById('btn-rot-left').disabled = !canRotate;
+        document.getElementById('btn-rot-right').disabled = !canRotate;
+        box.style.opacity = canRotate ? '1' : '0.75';
+      }
+
+      function renderSidePanel() {
+        const cp = state.players[state.currentPlayer];
+
+        // Header phase badge & mobile strip
+        const phaseBadge = document.getElementById('phase-badge');
+        const stripDot = document.getElementById('strip-pawn-dot');
+        const stripText = document.getElementById('strip-turn-text');
+        const stripPhase = document.getElementById('strip-phase-hint');
+
+        stripDot.style.background = cp.color;
+        stripText.textContent = `第 ${state.turnCount} 回合 · ${cp.name}`;
+
+        if (state.phase === 'GAMEOVER') {
+          phaseBadge.textContent = '🏆 遊戲結束';
+          stripPhase.textContent = '已分勝負';
+        } else if (cp.isAI) {
+          phaseBadge.textContent = `🤖 ${cp.name} 思考中...`;
+          stripPhase.textContent = 'AI 行動中...';
+        } else if (state.phase === 'SHIFT') {
+          phaseBadge.textContent = '① 推入迷宮';
+          stripPhase.textContent = '① 推入板塊';
+        } else if (state.phase === 'MOVE') {
+          phaseBadge.textContent = '② 移動棋子';
+          stripPhase.textContent = '② 移動棋子';
+        } else {
+          phaseBadge.textContent = '移動中...';
+          stripPhase.textContent = '移動中...';
+        }
+
+        // Active player card header
+        document.getElementById('card-player-dot').style.background = cp.color;
+        document.getElementById('card-player-name').textContent = cp.name + (cp.isAI ? '（電腦）' : '');
+        document.getElementById('card-progress-badge').textContent = `已收集 ${cp.cardIdx} / ${cp.totalCards}`;
+
+        // Target card box
+        const iconEl = document.getElementById('target-icon');
+        const nameEl = document.getElementById('target-name');
+        const subEl = document.getElementById('target-sub');
+        const btnSecret = document.getElementById('btn-toggle-secret');
+
+        if (config.mode === 'pass' && !cp.isAI) {
+          btnSecret.classList.remove('hidden');
+          btnSecret.textContent = hideSecretCard ? '👁️ 顯示' : '🙈 隱藏';
+        } else {
+          btnSecret.classList.add('hidden');
+        }
+
+        if (cp.isAI) {
+          iconEl.textContent = '🔒';
+          nameEl.textContent = '秘密任務卡';
+          subEl.textContent = `${cp.name} 正在尋找下一個目標...`;
+        } else if (hideSecretCard) {
+          iconEl.textContent = '🃏';
+          nameEl.textContent = '已隱藏任務卡';
+          subEl.textContent = '按右邊「顯示」查看你嘅目標寶物';
+        } else if (cp.cardIdx < cp.totalCards) {
+          const tId = cp.cards[cp.cardIdx];
+          const t = TREASURE_MAP[tId];
+          const onSpare = state.spare.treasure === tId;
+          iconEl.textContent = t.icon;
+          nameEl.textContent = t.name;
+          subEl.textContent = onSpare ? '💡 呢件寶物而家喺多出板塊上面！' : '棋盤上有虛線標記呢件寶物嘅位置';
+        } else {
+          iconEl.textContent = '🏠';
+          nameEl.textContent = `返回起點（${cp.cornerName}）`;
+          subEl.textContent = '已集齊所有寶物！返到起點即刻贏！';
+        }
+
+        // Action instruction & Stay button
+        const instEl = document.getElementById('action-instruction');
+        const btnStay = document.getElementById('btn-stay');
+        if (state.phase === 'GAMEOVER') {
+          instEl.textContent = `🏆 ${state.winner.name} 勝出！可以按右上角「新遊戲」再開一局。`;
+          btnStay.classList.add('hidden');
+        } else if (cp.isAI) {
+          instEl.textContent = `${cp.name} 正在計算最佳推法同路線...`;
+          btnStay.classList.add('hidden');
+        } else if (state.phase === 'SHIFT') {
+          instEl.textContent = '第一步：旋轉下方多出板塊，再撳棋盤四邊嘅金色箭咀推入迷宮。';
+          btnStay.classList.add('hidden');
+        } else if (state.phase === 'MOVE') {
+          instEl.textContent = '第二步：點擊棋盤上亮起嘅格子移動棋子，或選擇留喺原位。';
+          btnStay.classList.remove('hidden');
+        } else {
+          instEl.textContent = '棋子移動中...';
+          btnStay.classList.add('hidden');
+        }
+
+        // Players roster
+        const listEl = document.getElementById('players-list');
+        listEl.innerHTML = '';
+        for (const p of state.players) {
+          const isCur = p.id === state.currentPlayer;
+          const row = document.createElement('div');
+          row.className = `flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs transition ${
+            isCur
+              ? 'border-amber-500/60 bg-amber-500/10 font-semibold'
+              : 'border-[var(--border)] bg-[var(--background)]'
+          }`;
+
+          const statusText = p.cardIdx >= p.totalCards
+            ? '返起點中'
+            : `${p.cardIdx} / ${p.totalCards} 寶物`;
+
+          row.innerHTML = `
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-3 h-3 rounded-full border border-white shadow shrink-0" style="background:${p.color}"></span>
+              <span class="truncate">${p.name}</span>
+              ${isCur ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500 font-bold">回合</span>' : ''}
+            </div>
+            <span class="font-mono text-[var(--muted-foreground)] shrink-0">${statusText}</span>
+          `;
+          listEl.appendChild(row);
+        }
+
+        // Move log
+        const logEl = document.getElementById('move-log');
+        logEl.innerHTML = state.logs
+          .slice(0, 12)
+          .map(line => `<li class="leading-snug">${line}</li>`)
+          .join('');
+      }
+
+      function addLog(text) {
+        if (!state) return;
+        state.logs.unshift(text);
+        if (state.logs.length > 30) state.logs.pop();
+      }
+
+      let toastTimeout = null;
+      function showToast(msg) {
+        const box = document.getElementById('toast-container');
+        const el = document.getElementById('toast-msg');
+        el.textContent = msg;
+        box.classList.remove('hidden');
+        if (toastTimeout) clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => box.classList.add('hidden'), 2800);
+      }
+
+      function showHandoffModal(player) {
+        const modal = document.getElementById('handoff-modal');
+        document.getElementById('handoff-dot').style.background = player.color;
+        document.getElementById('handoff-title').textContent = `請交俾 ${player.name}`;
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function showVictoryModal() {
+        const modal = document.getElementById('victory-modal');
+        document.getElementById('victory-title').textContent = `${state.winner.name} 勝出！`;
+        document.getElementById('victory-desc').textContent = `共進行 ${state.turnCount} 回合，成功集齊 ${state.winner.totalCards} 件寶物並返回起點。`;
+        const stats = document.getElementById('victory-stats');
+        stats.innerHTML = state.players.map(p => `
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${p.color}"></span>
+              ${p.name}
+            </span>
+            <span class="font-mono">${p.cardIdx} / ${p.totalCards} 件寶物</span>
+          </div>
+        `).join('');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      // ============================================================
+      // 9. SETUP MODAL & EVENT BINDINGS
+      // ============================================================
+      function syncSetupUI() {
+        const activeCls = ['border-[var(--primary)]', 'bg-[var(--primary)]/15', 'text-[var(--foreground)]'];
+        const idleCls = ['border-[var(--border)]', 'bg-[var(--background)]', 'text-[var(--muted-foreground)]'];
+
+        const setSelected = (el, isSelected) => {
+          el.classList.remove(...activeCls, ...idleCls);
+          el.classList.add(...(isSelected ? activeCls : idleCls));
+        };
+
+        setSelected(document.getElementById('mode-solo'), config.mode === 'solo');
+        setSelected(document.getElementById('mode-pass'), config.mode === 'pass');
+
+        document.querySelectorAll('.pcount-opt').forEach(b => {
+          setSelected(b, Number(b.dataset.players) === config.playerCount);
+        });
+        document.querySelectorAll('.diff-opt').forEach(b => {
+          setSelected(b, b.dataset.diff === config.aiDiff);
+        });
+        document.querySelectorAll('.cards-opt').forEach(b => {
+          setSelected(b, b.dataset.cards === config.cardsMode);
+        });
+
+        document.getElementById('ai-diff-row').classList.toggle('hidden', config.mode !== 'solo');
+        const privRow = document.getElementById('privacy-row');
+        privRow.classList.toggle('hidden', config.mode !== 'pass');
+        privRow.classList.toggle('flex', config.mode === 'pass');
+      }
+
+      document.getElementById('mode-solo').addEventListener('click', () => { config.mode = 'solo'; syncSetupUI(); });
+      document.getElementById('mode-pass').addEventListener('click', () => { config.mode = 'pass'; syncSetupUI(); });
+      document.querySelectorAll('.pcount-opt').forEach(b => b.addEventListener('click', () => {
+        config.playerCount = Number(b.dataset.players);
+        syncSetupUI();
+      }));
+      document.querySelectorAll('.diff-opt').forEach(b => b.addEventListener('click', () => {
+        config.aiDiff = b.dataset.diff;
+        syncSetupUI();
+      }));
+      document.querySelectorAll('.cards-opt').forEach(b => b.addEventListener('click', () => {
+        config.cardsMode = b.dataset.cards;
+        syncSetupUI();
+      }));
+      document.getElementById('chk-privacy').addEventListener('change', (e) => {
+        config.privacyScreen = e.target.checked;
+      });
+
+      document.getElementById('btn-start-game').addEventListener('click', createNewGame);
+      document.getElementById('btn-new-game').addEventListener('click', () => {
+        syncSetupUI();
+        document.getElementById('setup-modal').classList.remove('hidden');
+      });
+      document.getElementById('btn-close-setup').addEventListener('click', () => {
+        document.getElementById('setup-modal').classList.add('hidden');
+      });
+
+      document.getElementById('btn-play-again').addEventListener('click', () => {
+        document.getElementById('victory-modal').classList.add('hidden');
+        document.getElementById('victory-modal').classList.remove('flex');
+        syncSetupUI();
+        document.getElementById('setup-modal').classList.remove('hidden');
+      });
+
+      document.getElementById('btn-handoff-ready').addEventListener('click', () => {
+        const modal = document.getElementById('handoff-modal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      });
+
+      document.getElementById('btn-rot-left').addEventListener('click', () => rotateSpare(-1));
+      document.getElementById('btn-rot-right').addEventListener('click', () => rotateSpare(1));
+      document.getElementById('spare-tile-preview').addEventListener('click', () => rotateSpare(1));
+
+      document.getElementById('btn-stay').addEventListener('click', () => {
+        if (!state || state.phase !== 'MOVE') return;
+        const cp = state.players[state.currentPlayer];
+        executeMove(cp.r, cp.c);
+      });
+
+      document.getElementById('btn-toggle-secret').addEventListener('click', () => {
+        hideSecretCard = !hideSecretCard;
+        renderAll();
+      });
+
+      document.getElementById('btn-sound').addEventListener('click', (e) => {
+        soundEnabled = !soundEnabled;
+        e.currentTarget.textContent = soundEnabled ? '🔊 音效' : '🔇 靜音';
+      });
+
+      // Rules modal
+      const rulesModal = document.getElementById('rules-modal');
+      const openRules = () => { rulesModal.classList.remove('hidden'); rulesModal.classList.add('flex'); };
+      const closeRules = () => { rulesModal.classList.add('hidden'); rulesModal.classList.remove('flex'); };
+      document.getElementById('btn-rules').addEventListener('click', openRules);
+      document.getElementById('btn-close-rules').addEventListener('click', closeRules);
+      document.getElementById('btn-rules-ok').addEventListener('click', closeRules);
+
+      // Keyboard shortcuts for rotating spare tile
+      window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        if (e.key === 'r' || e.key === 'R' || e.key === 'e' || e.key === 'E') {
+          rotateSpare(1);
+        } else if (e.key === 'q' || e.key === 'Q') {
+          rotateSpare(-1);
+        }
+      });
+
+      // Initialize UI
+      syncSetupUI();
+    })();
+  </script>
+</body>
+</html>
