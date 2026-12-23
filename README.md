@@ -1,17 +1,37 @@
-# 變幻迷宮 Labyrinth — 離線網頁版
+# 變幻迷宮 Labyrinth — 單人 / 本機 / Cloudflare 多人連線版
 
-經典 Ravensburger 桌遊《變幻迷宮》（*Labyrinth*）嘅單頁離線網頁版，免安裝、打開 `index.html` 即玩。
+經典 Ravensburger 桌遊《變幻迷宮》（*Labyrinth*）網頁版，支援 **單人對戰 AI**、**本機多人（Pass & Play）** 及 **即時多人連線模式**（採用 Cloudflare Workers + Durable Objects WebSockets）。
 
-## 玩法特色
+## 功能特色
 
-- **單人模式（vs AI）**：2–4 人局，提供「輕鬆 AI」同「進階 AI」難度。
-- **本機多人模式（Pass & Play）**：2–4 位玩家同機輪流對戰，附換人過場遮罩防止偷睇秘密任務卡。
-- **完整原版 7×7 規則**：
-  - 16 塊固定板塊（含 4 個彩色角落起點）＋ 34 塊活動板塊 ＋ 24 件寶物。
-  - 每回合先旋轉並推入多出板塊（支援快捷鍵 `R` / `Q`），再沿連通路徑移動棋子。
-  - 支援「禁止即時推返上一手位置」及「推人出界傳送到對面」規則。
-  - 可選「快速試玩（每人 5 張寶物）」或「原版標準（24 張平分）」。
+- **🌐 多人連線模式（Cloudflare Durable Objects）**
+  - **開房（Host）與加入（Join）**：房主開房自動產生 4 位房號及一鍵複製邀請連結（`?room=XXXX`），房主可自由加電腦 AI 填滿 2–4 人座位及揀選局數／難度。
+  - **斷線自動 AI 接管**：玩家中途斷線或關閉網頁後，房間會即時顯示「斷線·AI代管」，2.5 秒後由進階 AI 自動代打佢嘅回合，唔會卡住成場遊戲。
+  - **無縫重連收回控制權**：斷線玩家只需重新打開同一條房號連結（或按「立即重連」），就會自動認返原本座位並即時收回控制權（支援換裝置手動接管斷線座位）。
+  - **伺服器防偷睇**：每個玩家只會收到自己嘅秘密目標寶物卡，無法偷睇對手目標。
+- **🤖 單人離線模式 / 👥 本機多人模式**
+  - 直接雙擊打開 `public/index.html` 即可完全離線遊玩。
 
-## 本地開啟
+## 部署上 Cloudflare Workers（支援免費方案）
 
-直接用瀏覽器雙擊打開 `index.html` 即可遊玩。
+本專案使用 SQLite-backed Durable Objects + Workers Static Assets，**Cloudflare Workers 免費方案即可直接部署**：
+
+### 方法 A：本地指令一鍵部署
+```bash
+npm install
+npx wrangler login
+npm run deploy
+```
+
+### 方法 B：喺 Cloudflare Dashboard 連接 GitHub 自動部署
+1. 打開 Cloudflare Dashboard → **Workers & Pages** → **Create** → **Workers** → **Import a repository**。
+2. 揀 `sysem85/labyrinth-game`，Build command 留空，Deploy command 填 `npx wrangler deploy`。
+3. 按 **Save and Deploy** 即可上線並取得 `https://labyrinth-game.<your-subdomain>.workers.dev` 公開網址！
+
+## 本地測試多人連線
+
+```bash
+npm install
+npm run dev
+```
+打開瀏覽器兩個分頁連到 `http://localhost:8787`，一個開房、另一個用邀請連結加入即可實測連線、斷線 AI 接管同重連！
