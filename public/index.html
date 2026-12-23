@@ -900,6 +900,7 @@
       <div class="header-actions">
         <span id="room-pill" class="pill pill-live hidden">🌐 房號: ----</span>
         <span id="phase-badge" class="pill">準備開局</span>
+        <button id="btn-lang" type="button" class="btn" title="切換中文 / English">🌐 EN</button>
         <button id="btn-theme" type="button" class="btn" title="切換深色／淺色主題">☀️ 淺色</button>
         <button id="btn-sound" type="button" class="btn" title="開關音效">🔊 音效</button>
         <button id="btn-rules" type="button" class="btn">📖 規則</button>
@@ -1223,9 +1224,14 @@
     </div>
   </div>
 
+  <script src="./i18n.js"></script>
   <script src="./art.js"></script>
   <script>
     (() => {
+      const I18n = window.LabyrinthI18n;
+      const tr = (key, ...args) => (I18n ? I18n.t(key, ...args) : key);
+      const tName = (id) => (I18n ? I18n.treasureName(id) : (TREASURE_MAP[id]?.name || id));
+      const cName = (idx) => (I18n ? I18n.cornerName(idx) : (PLAYER_PRESETS[idx]?.cornerName || ''));
       // ============================================================
       // 1. CONSTANTS & GAME DATA
       // ============================================================
@@ -2258,7 +2264,7 @@
                 med.className = 'treasure-medallion';
                 if (activeTargetId === tile.treasure) med.classList.add('is-current-target');
                 med.innerHTML = window.LabyrinthArt ? window.LabyrinthArt.getTreasureSVG(tile.treasure) : tInfo.icon;
-                med.title = tInfo.name;
+                med.title = tName(tile.treasure);
                 cell.appendChild(med);
               }
 
@@ -2295,11 +2301,11 @@
                 if (isForbidden) {
                   btn.classList.add('forbidden');
                   btn.textContent = '✕';
-                  btn.title = '禁止：唔可以即時推返上一手位置';
+                  btn.title = tr('forbiddenTip');
                   btn.disabled = true;
                 } else {
                   btn.textContent = arrow.symbol;
-                  btn.title = arrow.label;
+                  btn.title = tr('arrowLabel', arrow.dir, arrow.index);
                   btn.disabled = !canHumanPush;
                   if (canHumanPush) btn.classList.add('invite-pulse');
                 }
@@ -2356,7 +2362,7 @@
           med.className = 'treasure-medallion';
           med.innerHTML = window.LabyrinthArt ? window.LabyrinthArt.getTreasureSVG(state.spare.treasure) : t.icon;
           box.appendChild(med);
-          tag.textContent = `${t.icon} ${t.name}`;
+          tag.textContent = `${t.icon} ${tName(state.spare.treasure)}`;
           tag.classList.remove('hidden');
         } else {
           tag.classList.add('hidden');
@@ -2381,32 +2387,31 @@
         const stripPhase = document.getElementById('strip-phase-hint');
 
         stripDot.style.background = cp.color;
-        stripText.textContent = `第 ${state.turnCount} 回合 · ${cp.name}${cp.aiTakeover ? '（AI 代管）' : ''}`;
+        stripText.textContent = tr('turnBanner', state.turnCount, cp.name, cp.aiTakeover);
 
         if (state.phase === 'GAMEOVER') {
-          phaseBadge.textContent = '🏆 遊戲結束';
-          stripPhase.textContent = '已分勝負';
+          phaseBadge.textContent = tr('phaseOver');
+          stripPhase.textContent = tr('stripOver');
         } else if (!myTurnNow) {
-          phaseBadge.textContent = cp.isAI || cp.aiTakeover ? `🤖 ${cp.name} 行動中...` : `⏳ 等緊 ${cp.name}`;
-          stripPhase.textContent = state.phase === 'SHIFT' ? '等待推板塊' : '等待行棋';
+          phaseBadge.textContent = cp.isAI || cp.aiTakeover ? `🤖 ${cp.name}...` : `⏳ ${cp.name}`;
+          stripPhase.textContent = state.phase === 'SHIFT' ? tr('stripWaitShift') : tr('stripWaitMove');
         } else if (state.phase === 'SHIFT') {
-          phaseBadge.textContent = '① 輪到你：推入迷宮';
-          stripPhase.textContent = '① 推入板塊';
+          phaseBadge.textContent = tr('phaseShiftYou');
+          stripPhase.textContent = tr('stripShift');
         } else if (state.phase === 'MOVE') {
-          phaseBadge.textContent = '② 輪到你：移動棋子';
-          stripPhase.textContent = '② 移動棋子';
+          phaseBadge.textContent = tr('phaseMoveYou');
+          stripPhase.textContent = tr('stripMove');
         } else {
-          phaseBadge.textContent = '移動中...';
-          stripPhase.textContent = '移動中...';
+          phaseBadge.textContent = tr('phaseMoving');
+          stripPhase.textContent = tr('phaseMoving');
         }
 
-        // Card always shows YOUR secret target in Online mode, or active player's in Offline mode
         const cardOwner = viewer || cp;
         document.getElementById('card-player-dot').style.background = cardOwner.color;
         document.getElementById('card-player-name').textContent = state.isOnline
-          ? `${cardOwner.name}（你嘅秘密任務）`
-          : cardOwner.name + (cardOwner.isAI ? '（電腦）' : '');
-        document.getElementById('card-progress-badge').textContent = `已收集 ${cardOwner.cardIdx} / ${cardOwner.totalCards}`;
+          ? tr('cardYourSecret', cardOwner.name)
+          : cardOwner.name + (cardOwner.isAI ? tr('cardAiSuffix') : '');
+        document.getElementById('card-progress-badge').textContent = tr('progressBadge', cardOwner.cardIdx, cardOwner.totalCards);
 
         const iconEl = document.getElementById('target-icon');
         const nameEl = document.getElementById('target-name');
@@ -2415,7 +2420,7 @@
 
         if (!state.isOnline && config.mode === 'pass' && !cardOwner.isAI) {
           btnSecret.classList.remove('hidden');
-          btnSecret.textContent = hideSecretCard ? '👁️ 顯示' : '🙈 隱藏';
+          btnSecret.textContent = hideSecretCard ? tr('btnShow') : tr('btnHide');
         } else {
           btnSecret.classList.add('hidden');
         }
@@ -2433,46 +2438,43 @@
 
         if (cardOwner.isAI) {
           iconEl.textContent = '🔒';
-          nameEl.textContent = '秘密任務卡';
-          subEl.textContent = `${cardOwner.name} 正在尋找下一個目標...`;
+          nameEl.textContent = tr('secretAiTitle');
+          subEl.textContent = tr('secretAiSub', cardOwner.name);
         } else if (hideSecretCard) {
           iconEl.textContent = '🃏';
-          nameEl.textContent = '已隱藏任務卡';
-          subEl.textContent = '按右邊「顯示」查看你嘅目標寶物';
+          nameEl.textContent = tr('secretHiddenTitle');
+          subEl.textContent = tr('secretHiddenSub');
         } else if (cardOwner.cardIdx < cardOwner.totalCards && cardOwner.currentTargetId) {
           const t = TREASURE_MAP[cardOwner.currentTargetId];
           const onSpare = state.spare.treasure === cardOwner.currentTargetId;
           iconEl.innerHTML = window.LabyrinthArt ? window.LabyrinthArt.getTreasureSVG(cardOwner.currentTargetId) : t.icon;
-          nameEl.textContent = t.name;
-          subEl.textContent = onSpare ? '💡 呢件寶物而家喺多出板塊上面！' : '棋盤上有發光浮動標記呢件寶物！';
+          nameEl.textContent = tName(cardOwner.currentTargetId);
+          subEl.textContent = onSpare ? tr('targetOnSpare') : tr('targetOnBoard');
         } else {
           iconEl.textContent = '🏰';
-          nameEl.textContent = `返回起點（${cardOwner.cornerName}）`;
-          subEl.textContent = '已集齊所有寶物！返到起點即刻贏！';
+          nameEl.textContent = tr('returnHomeTitle', cName(cardOwner.id));
+          subEl.textContent = tr('returnHomeSub');
         }
 
         const instEl = document.getElementById('action-instruction');
         const btnStay = document.getElementById('btn-stay');
         if (state.phase === 'GAMEOVER') {
-          instEl.textContent = `🏆 ${state.winner.name} 勝出！`;
+          instEl.textContent = tr('instWin', state.winner.name);
           btnStay.classList.add('hidden');
         } else if (!myTurnNow) {
-          instEl.textContent = cp.aiTakeover
-            ? `${cp.name} 斷線中，AI 正在自動幫佢完成呢個回合...`
-            : `等待 ${cp.name} 完成回合...`;
+          instEl.textContent = cp.aiTakeover ? tr('instTakeover', cp.name) : tr('instWait', cp.name);
           btnStay.classList.add('hidden');
         } else if (state.phase === 'SHIFT') {
-          instEl.textContent = '輪到你！先旋轉多出板塊，再撳棋盤四邊嘅金色箭咀推入迷宮。';
+          instEl.textContent = tr('instShift');
           btnStay.classList.add('hidden');
         } else if (state.phase === 'MOVE') {
-          instEl.textContent = '點擊棋盤上亮起嘅格子移動棋子，或選擇留喺原位。';
+          instEl.textContent = tr('instMove');
           btnStay.classList.remove('hidden');
         } else {
-          instEl.textContent = '棋子移動中...';
+          instEl.textContent = tr('phaseMoving');
           btnStay.classList.add('hidden');
         }
 
-        // Players roster
         const listEl = document.getElementById('players-list');
         listEl.innerHTML = '';
         for (const p of state.players) {
@@ -2482,15 +2484,15 @@
           const row = document.createElement('div');
           row.className = 'player-row' + (isCur ? ' active' : '');
 
-          const statusText = p.cardIdx >= p.totalCards ? '返起點中' : `${p.cardIdx} / ${p.totalCards} 寶物`;
+          const statusText = p.cardIdx >= p.totalCards ? tr('statusHome') : tr('statusCards', p.cardIdx, p.totalCards);
           row.innerHTML = `
             <div class="player-left">
               <span class="dot" style="width:11px; height:11px; background:${p.color};"></span>
               <span>${p.name}</span>
-              ${isMe ? '<span class="mini-tag tag-you">你</span>' : ''}
-              ${isHost ? '<span class="mini-tag tag-host">房主</span>' : ''}
-              ${p.aiTakeover ? '<span class="mini-tag tag-ai-takeover">斷線·AI代管</span>' : ''}
-              ${isCur ? '<span class="mini-tag tag-turn">回合</span>' : ''}
+              ${isMe ? `<span class="mini-tag tag-you">${tr('tagYou')}</span>` : ''}
+              ${isHost ? `<span class="mini-tag tag-host">${tr('tagHost')}</span>` : ''}
+              ${p.aiTakeover ? `<span class="mini-tag tag-ai-takeover">${tr('tagAiTakeover')}</span>` : ''}
+              ${isCur ? `<span class="mini-tag tag-turn">${tr('tagTurn')}</span>` : ''}
             </div>
             <span style="font-family:ui-monospace,monospace; color:var(--muted);">${statusText}</span>
           `;
@@ -2518,29 +2520,29 @@
 
       function showHandoffModal(player) {
         document.getElementById('handoff-dot').style.background = player.color;
-        document.getElementById('handoff-title').textContent = `請交俾 ${player.name}`;
+        document.getElementById('handoff-title').textContent = tr('handoffTitle', player.name);
         document.getElementById('handoff-modal').classList.remove('hidden');
       }
 
       function showVictoryModal() {
         const modal = document.getElementById('victory-modal');
-        document.getElementById('victory-title').textContent = `${state.winner.name} 勝出！`;
-        document.getElementById('victory-desc').textContent = `共進行 ${state.turnCount} 回合，成功集齊 ${state.winner.totalCards} 件寶物並返回起點。`;
+        document.getElementById('victory-title').textContent = tr('victoryTitle', state.winner.name);
+        document.getElementById('victory-desc').textContent = tr('victoryDesc', state.turnCount, state.winner.totalCards);
         document.getElementById('victory-stats').innerHTML = state.players.map(p => `
           <div class="victory-row">
             <span style="display:flex; align-items:center; gap:6px;">
               <span class="dot" style="width:10px; height:10px; background:${p.color};"></span>
               ${p.name}
             </span>
-            <span style="font-family:ui-monospace,monospace;">${p.cardIdx} / ${p.totalCards} 件寶物</span>
+            <span style="font-family:ui-monospace,monospace;">${tr('statusCards', p.cardIdx, p.totalCards)}</span>
           </div>
         `).join('');
         const btnAgain = document.getElementById('btn-play-again');
         if (state.isOnline) {
-          btnAgain.textContent = online.isHost ? '返回大廳再開一局' : '等待房主重開大廳';
+          btnAgain.textContent = online.isHost ? tr('btnBackLobby') : tr('btnWaitHostLobby');
           btnAgain.disabled = !online.isHost;
         } else {
-          btnAgain.textContent = '再玩一鋪';
+          btnAgain.textContent = tr('btnPlayAgain');
           btnAgain.disabled = false;
         }
         modal.classList.remove('hidden');
@@ -2565,11 +2567,10 @@
         document.getElementById('privacy-row').classList.toggle('hidden', config.mode !== 'pass');
         document.getElementById('file-proto-warning').classList.toggle('hidden', !isFileProto);
 
-        // Show saved reconnect button if last room exists
         const lastCode = getLastRoomCode();
         const savedBox = document.getElementById('saved-session-box');
         if (!isFileProto && lastCode && getSavedSession(lastCode)) {
-          document.getElementById('saved-session-label').textContent = `上次連線房間：${lastCode}`;
+          document.getElementById('saved-session-label').textContent = tr('savedRoomLabel', lastCode);
           savedBox.classList.remove('hidden');
         } else {
           savedBox.classList.add('hidden');
@@ -2645,14 +2646,118 @@
         executeMove(cp.r, cp.c);
       });
 
+      function applyLanguage() {
+        const setT = (sel, key) => { const el = document.querySelector(sel); if (el) el.textContent = tr(key); };
+        const setH = (sel, key) => { const el = document.querySelector(sel); if (el) el.innerHTML = tr(key); };
+
+        setT('.brand-title', 'appTitle');
+        setT('#btn-lang', 'btnLangToggle');
+        setT('#btn-rules', 'btnRules');
+        setT('#btn-new-game', 'btnMenu');
+        setT('#btn-manual-reconnect', 'btnReconnectNow');
+        setT('#btn-stay', 'btnStay');
+        setT('#btn-rot-left', 'btnRotLeft');
+        setT('#btn-rot-right', 'btnRotRight');
+        setT('#btn-copy-invite-small', 'btnCopySmall');
+        setT('#btn-copy-invite', 'btnCopyInvite');
+        setT('#btn-leave-lobby', 'btnLeaveLobby');
+        setT('#btn-lobby-add-ai', 'btnAddAi');
+        setT('#btn-lobby-rem-ai', 'btnRemAi');
+        setT('#btn-lobby-start', 'btnLobbyStart');
+        setT('#lobby-cards-quick', 'cardsQuick');
+        setT('#lobby-cards-std', 'cardsStd');
+        setT('#lobby-diff-easy', 'diffEasy');
+        setT('#lobby-diff-smart', 'diffSmart');
+        setT('#lobby-guest-wait', 'lobbyGuestWait');
+        setT('#btn-start-game', 'btnStartGame');
+        setT('#btn-create-room', 'btnCreateRoom');
+        setT('#btn-join-room', 'btnJoinRoom');
+        setT('#btn-rejoin-saved', 'btnRejoinNow');
+        setT('#btn-handoff-ready', 'btnHandoffReady');
+        setT('#btn-rules-ok', 'btnRulesOk');
+        setT('#target-label', 'targetLabel');
+
+        // Sound & Theme button labels
+        document.getElementById('btn-sound').textContent = soundEnabled ? tr('btnSoundOn') : tr('btnSoundOff');
+        document.getElementById('btn-theme').textContent = document.body.classList.contains('light') ? tr('btnDark') : tr('btnLight');
+
+        // Legend & Sidebar headings
+        const legendSpans = document.querySelectorAll('.legend-item');
+        if (legendSpans[0]) legendSpans[0].innerHTML = `<span class="swatch-gold"></span>${tr('legendArrow')}`;
+        if (legendSpans[1]) legendSpans[1].innerHTML = `<span class="swatch-reach"></span>${tr('legendReach')}`;
+        const shortcutEl = document.querySelector('.board-legend > span');
+        if (shortcutEl) shortcutEl.innerHTML = tr('shortcutHint');
+
+        const sidebarTitles = document.querySelectorAll('.sidebar .card-title');
+        if (sidebarTitles[1]) sidebarTitles[1].textContent = tr('spareTitle');
+        if (sidebarTitles[2]) sidebarTitles[2].textContent = tr('playersTitle');
+        if (sidebarTitles[3]) sidebarTitles[3].textContent = tr('logTitle');
+        const spareSub = document.querySelector('.sidebar .card-sub');
+        if (spareSub) spareSub.textContent = tr('spareSub');
+
+        // Setup Modal
+        setT('#setup-modal .modal-title', 'setupTitle');
+        setT('#setup-modal .modal-sub', 'setupSub');
+        setT('#mode-online .opt-title', 'modeOnline');
+        setT('#mode-online .opt-desc', 'modeOnlineDesc');
+        setT('#mode-solo .opt-title', 'modeSolo');
+        setT('#mode-solo .opt-desc', 'modeSoloDesc');
+        setT('#mode-pass .opt-title', 'modePass');
+        setT('#mode-pass .opt-desc', 'modePassDesc');
+        setH('#file-proto-warning', 'fileWarning');
+        setT('label[for="input-nickname"]', 'lblNickname');
+        const nickInput = document.getElementById('input-nickname');
+        if (nickInput) nickInput.placeholder = tr('phNickname');
+        const codeInput = document.getElementById('input-room-code');
+        if (codeInput) codeInput.placeholder = tr('phRoomCode');
+        const pOpts = document.querySelectorAll('.pcount-opt');
+        if (pOpts[0]) pOpts[0].textContent = tr('p2');
+        if (pOpts[1]) pOpts[1].textContent = tr('p3');
+        if (pOpts[2]) pOpts[2].textContent = tr('p4');
+        const dOpts = document.querySelectorAll('.diff-opt');
+        if (dOpts[0]) dOpts[0].textContent = tr('diffEasy');
+        if (dOpts[1]) dOpts[1].textContent = tr('diffSmart');
+        const cOpts = document.querySelectorAll('.cards-opt');
+        if (cOpts[0]) cOpts[0].textContent = tr('cardsQuick');
+        if (cOpts[1]) cOpts[1].textContent = tr('cardsStd');
+
+        // Rules Modal
+        setT('#rules-modal .modal-title', 'rulesTitle');
+        setH('#rules-modal .rules-body', 'rulesHtml');
+
+        // Subtitle & live state re-render
+        const sub = document.getElementById('header-subtitle');
+        if (!state) {
+          sub.textContent = tr('appSubDefault');
+          setT('#phase-badge', 'phaseReady');
+          setT('#strip-turn-text', 'stripReady');
+          setT('#target-name', 'targetReady');
+          setT('#target-sub', 'targetReadySub');
+        } else if (state.isOnline) {
+          sub.textContent = tr('subOnline', online.roomCode);
+          renderAll();
+        } else {
+          sub.textContent = config.mode === 'solo'
+            ? tr('subSolo', config.playerCount - 1, config.aiDiff === 'smart')
+            : tr('subPass', config.playerCount);
+          renderAll();
+        }
+        syncSetupUI();
+      }
+
+      document.getElementById('btn-lang').addEventListener('click', () => {
+        if (I18n) I18n.toggleLang();
+        applyLanguage();
+      });
+
       document.getElementById('btn-toggle-secret').addEventListener('click', () => { hideSecretCard = !hideSecretCard; renderAll(); });
       document.getElementById('btn-sound').addEventListener('click', (e) => {
         soundEnabled = !soundEnabled;
-        e.currentTarget.textContent = soundEnabled ? '🔊 音效' : '🔇 靜音';
+        e.currentTarget.textContent = soundEnabled ? tr('btnSoundOn') : tr('btnSoundOff');
       });
       document.getElementById('btn-theme').addEventListener('click', (e) => {
         const isLight = document.body.classList.toggle('light');
-        e.currentTarget.textContent = isLight ? '🌙 深色' : '☀️ 淺色';
+        e.currentTarget.textContent = isLight ? tr('btnDark') : tr('btnLight');
       });
 
       const rulesModal = document.getElementById('rules-modal');
@@ -2666,17 +2771,16 @@
         else if (e.key === 'q' || e.key === 'Q') rotateSpare(-1);
       });
 
-      // Init nickname & check ?room=XXXX in URL for auto-join / auto-reconnect
+      // Init nickname, language & check ?room=XXXX in URL for auto-join / auto-reconnect
       document.getElementById('input-nickname').value = getSavedNickname();
       const urlParams = new URLSearchParams(window.location.search);
       const urlRoom = (urlParams.get('room') || '').trim().toUpperCase();
-      syncSetupUI();
+      applyLanguage();
 
       if (!isFileProto && urlRoom.length === 4) {
         document.getElementById('input-room-code').value = urlRoom;
         const saved = getSavedSession(urlRoom);
         if (saved && saved.token) {
-          // Seamless auto-reconnect!
           connectOnlineRoom(urlRoom, saved.name);
         }
       }
