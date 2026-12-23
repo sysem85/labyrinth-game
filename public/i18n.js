@@ -171,7 +171,37 @@ window.LabyrinthI18n = (() => {
         if (dir === 'up') return `第 ${n} 直行向上推`;
         if (dir === 'right') return `第 ${n} 橫行向右推`;
         return `第 ${n} 橫行向左推`;
-      }
+      },
+      // 4 New Variants
+      lblRuleset: '玩法規則',
+      rsClassic: '🏰 經典原版',
+      rsClassicDesc: '各自搵秘密寶物',
+      rsRush: '🌟 搶寶大亂鬥',
+      rsRushDesc: '全場搶同一件寶',
+      rsCoop: '🤝 親子合作逃出',
+      rsCoopDesc: '限時合作返城堡',
+      lblModifiers: '特色加料模式（可同時開關）',
+      modSpells: '🪄 魔法道具',
+      modSpellsDesc: '穿牆／連推／換位',
+      modFog: '🔦 黑暗火把',
+      modFogDesc: '只照亮周圍 2 格',
+      spellsTitle: '🪄 魔法道具（移動階段可用）',
+      spellWall: '🧱 穿牆術',
+      spellDouble: '🔄 連推兩次',
+      spellSwap: '🌀 換位魔法',
+      spellSwapPick: '揀一位玩家互換位置：',
+      rushTargetTitle: '全場公開搶奪目標',
+      coopTargetTitle: '團隊合作目標',
+      coopReturnAll: '全隊返城堡起點！',
+      coopBanner: (found, goal, left) => `🤝 團隊進度 ${found}/${goal} · 尚餘 ${left} 回合`,
+      rushBanner: (goal) => `🌟 搶寶大亂鬥 · 最快 ${goal} 分勝出`,
+      coopWinTitle: '🎉 全隊成功逃出迷宮！',
+      coopWinDesc: (turns, goal) => `大家合作喺 ${turns} 回合內搵齊 ${goal} 件寶物並安全返到城堡！`,
+      coopLoseTitle: '⏰ 時間到！差少少就成功',
+      coopLoseDesc: (found, goal) => `團隊已搵到 ${found} / ${goal} 件寶物，一齊再挑戰一次啦！`,
+      rushScore: (s, g) => `${s} / ${g} 分`,
+      coopHomeOk: '🏰 已返城堡',
+      coopHomeWait: '🏃 返緊去'
     },
     en: {
       appTitle: 'Labyrinth',
@@ -318,7 +348,37 @@ window.LabyrinthI18n = (() => {
         if (dir === 'up') return `Push Column ${n} Up`;
         if (dir === 'right') return `Push Row ${n} Right`;
         return `Push Row ${n} Left`;
-      }
+      },
+      // 4 New Variants
+      lblRuleset: 'Game Ruleset',
+      rsClassic: '🏰 Classic',
+      rsClassicDesc: 'Secret treasure hunt',
+      rsRush: '🌟 Treasure Rush',
+      rsRushDesc: 'Race for 1 shared goal',
+      rsCoop: '🤝 Co-op Escape',
+      rsCoopDesc: 'Team up vs turn limit',
+      lblModifiers: 'Special Modifiers (Optional)',
+      modSpells: '🪄 Magic Spells',
+      modSpellsDesc: 'Wall Pass / 2x Push / Swap',
+      modFog: '🔦 Torchlight Fog',
+      modFogDesc: 'Only 2 tiles lit nearby',
+      spellsTitle: '🪄 Magic Spells (Use during Move)',
+      spellWall: '🧱 Wall Pass',
+      spellDouble: '🔄 2x Push',
+      spellSwap: '🌀 Swap',
+      spellSwapPick: 'Pick a player to swap places with:',
+      rushTargetTitle: 'Shared Race Goal',
+      coopTargetTitle: 'Shared Team Goal',
+      coopReturnAll: 'Everyone Return Home!',
+      coopBanner: (found, goal, left) => `🤝 Team ${found}/${goal} · ${left} Rounds Left`,
+      rushBanner: (goal) => `🌟 Treasure Rush · First to ${goal} pts wins`,
+      coopWinTitle: '🎉 Team Escaped the Labyrinth!',
+      coopWinDesc: (turns, goal) => `Awesome teamwork! Found all ${goal} treasures and returned home in ${turns} rounds!`,
+      coopLoseTitle: '⏰ Out of Turns — So Close!',
+      coopLoseDesc: (found, goal) => `Your team found ${found} / ${goal} treasures. Try again together!`,
+      rushScore: (s, g) => `${s} / ${g} pts`,
+      coopHomeOk: '🏰 Safe Home',
+      coopHomeWait: '🏃 Heading Home'
     }
   };
 

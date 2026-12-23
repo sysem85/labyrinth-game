@@ -1,4 +1,5 @@
 // Pure authoritative Ravensburger Labyrinth (變幻迷宮) rules & AI engine
+// Supports: classic, rush (Shared Treasure Rush), coop (Co-op Escape), and wall-pass spell
 
 export const DIRS = [
   { dr: -1, dc: 0 }, // N
@@ -50,7 +51,7 @@ export const TREASURES = [
   { id: 'dragon',  name: '噴火龍',   icon: '🐉', fixed: false, tileType: 'T' },
   { id: 'bat',     name: '吸血蝙蝠', icon: '🦇', fixed: false, tileType: 'T' },
   { id: 'troll',   name: '石巨魔',   icon: '👹', fixed: false, tileType: 'T' },
-  { id: 'witch',   name: '女巫',     icon: '🧙', fixed: false, tileType: 'T' }
+  { id: 'witch',   name: '女巫帽',   icon: '🧙', fixed: false, tileType: 'T' }
 ];
 
 export const TREASURE_MAP = Object.fromEntries(TREASURES.map(t => [t.id, t]));
@@ -192,51 +193,102 @@ export function simulateShift(board, spare, players, arrowId) {
   };
 }
 
-export function computeReachable(board, startR, startC) {
-  const visited = new Map();
-  const queue = [{ r: startR, c: startC, path: [{ r: startR, c: startC }] }];
-  visited.set(`${startR},${startC}`, [{ r: startR, c: startC }]);
+export function computeReachable(board, startR, startC, allowWallPass = false) {
+  if (!allowWallPass) {
+    const visited = new Map();
+    const queue = [{ r: startR, c: startC, path: [{ r: startR, c: startC }] }];
+    visited.set(`${startR},${startC}`, [{ r: startR, c: startC }]);
+
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      const curOpen = getOpenings(board[cur.r][cur.c].type, board[cur.r][cur.c].rot);
+
+      for (let d = 0; d < 4; d++) {
+        if (!curOpen[d]) continue;
+        const nr = cur.r + DIRS[d].dr;
+        const nc = cur.c + DIRS[d].dc;
+        if (nr < 0 || nr >= 7 || nc < 0 || nc >= 7) continue;
+        const key = `${nr},${nc}`;
+        if (visited.has(key)) continue;
+
+        const nextOpen = getOpenings(board[nr][nc].type, board[nr][nc].rot);
+        if (!nextOpen[(d + 2) % 4]) continue;
+
+        const nextPath = [...cur.path, { r: nr, c: nc }];
+        visited.set(key, nextPath);
+        queue.push({ r: nr, c: nc, path: nextPath });
+      }
+    }
+    return visited;
+  }
+
+  // BFS with 1 wall-pass charge (can cross 1 wall anywhere along the route!)
+  const bestPaths = new Map();
+  const seenStates = new Set();
+  const queue = [{ r: startR, c: startC, usedWall: 0, path: [{ r: startR, c: startC }] }];
+  seenStates.add(`${startR},${startC},0`);
+  bestPaths.set(`${startR},${startC}`, [{ r: startR, c: startC }]);
 
   while (queue.length > 0) {
     const cur = queue.shift();
     const curOpen = getOpenings(board[cur.r][cur.c].type, board[cur.r][cur.c].rot);
 
     for (let d = 0; d < 4; d++) {
-      if (!curOpen[d]) continue;
       const nr = cur.r + DIRS[d].dr;
       const nc = cur.c + DIRS[d].dc;
       if (nr < 0 || nr >= 7 || nc < 0 || nc >= 7) continue;
-      const key = `${nr},${nc}`;
-      if (visited.has(key)) continue;
 
       const nextOpen = getOpenings(board[nr][nc].type, board[nr][nc].rot);
-      const opp = (d + 2) % 4;
-      if (!nextOpen[opp]) continue;
+      const isOpen = curOpen[d] && nextOpen[(d + 2) % 4];
+      const nextUsed = isOpen ? cur.usedWall : cur.usedWall + 1;
+      if (nextUsed > 1) continue;
+
+      const stateKey = `${nr},${nc},${nextUsed}`;
+      if (seenStates.has(stateKey)) continue;
+      seenStates.add(stateKey);
 
       const nextPath = [...cur.path, { r: nr, c: nc }];
-      visited.set(key, nextPath);
-      queue.push({ r: nr, c: nc, path: nextPath });
+      const cellKey = `${nr},${nc}`;
+      if (!bestPaths.has(cellKey)) {
+        bestPaths.set(cellKey, nextPath);
+      }
+      queue.push({ r: nr, c: nc, usedWall: nextUsed, path: nextPath });
     }
   }
-  return visited;
+  return bestPaths;
 }
 
-export function findTargetCoords(board, player) {
-  if (player.cardIdx >= player.totalCards) {
-    return { r: player.startR, c: player.startC, isHome: true };
-  }
-  const targetId = player.cards[player.cardIdx];
+export function findTreasureCoords(board, treasureId) {
+  if (!treasureId) return null;
   for (let r = 0; r < 7; r++) {
     for (let c = 0; c < 7; c++) {
-      if (board[r][c].treasure === targetId) {
-        return { r, c, isHome: false, treasureId: targetId };
+      if (board[r][c].treasure === treasureId) {
+        return { r, c, isHome: false, treasureId };
       }
     }
   }
   return null;
 }
 
-export function chooseBestAIMove(board, spare, players, playerIdx, forbiddenArrowId, difficulty = 'smart') {
+export function findTargetCoords(board, player, modeContext = null) {
+  const ruleset = modeContext?.ruleset || 'classic';
+  if (ruleset === 'rush') {
+    return findTreasureCoords(board, modeContext.sharedTargetId);
+  }
+  if (ruleset === 'coop') {
+    if (modeContext.sharedTargetId) {
+      return findTreasureCoords(board, modeContext.sharedTargetId);
+    }
+    return { r: player.startR, c: player.startC, isHome: true };
+  }
+  // Classic
+  if (player.cardIdx >= player.totalCards) {
+    return { r: player.startR, c: player.startC, isHome: true };
+  }
+  return findTreasureCoords(board, player.cards[player.cardIdx]);
+}
+
+export function chooseBestAIMove(board, spare, players, playerIdx, forbiddenArrowId, difficulty = 'smart', modeContext = null) {
   const candidates = [];
 
   for (const arrow of PUSH_ARROWS) {
@@ -247,8 +299,8 @@ export function chooseBestAIMove(board, spare, players, playerIdx, forbiddenArro
       const testSpare = { ...spare, rot };
       const sim = simulateShift(board, testSpare, players, arrow.id);
       const simAI = sim.players[playerIdx];
-      const reach = computeReachable(sim.board, simAI.r, simAI.c);
-      const target = findTargetCoords(sim.board, simAI);
+      const reach = computeReachable(sim.board, simAI.r, simAI.c, false);
+      const target = findTargetCoords(sim.board, simAI, modeContext);
 
       let bestCell = { r: simAI.r, c: simAI.c };
       let score = -1e9;
@@ -289,9 +341,9 @@ export function chooseBestAIMove(board, spare, players, playerIdx, forbiddenArro
   return candidates[0];
 }
 
-export function chooseBestReachableCell(board, player, difficulty = 'smart') {
-  const reach = computeReachable(board, player.r, player.c);
-  const target = findTargetCoords(board, player);
+export function chooseBestReachableCell(board, player, difficulty = 'smart', modeContext = null) {
+  const reach = computeReachable(board, player.r, player.c, false);
+  const target = findTargetCoords(board, player, modeContext);
   let bestCell = { r: player.r, c: player.c };
   let bestScore = -1e9;
 

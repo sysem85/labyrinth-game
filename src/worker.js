@@ -59,16 +59,27 @@ export class LabyrinthRoom extends DurableObject {
         status: "LOBBY", // LOBBY | PLAYING | GAMEOVER
         hostId: null,
         config: {
+          ruleset: "classic", // classic | rush | coop
           aiDiff: "smart",
-          cardsMode: "quick"
+          cardsMode: "quick",
+          spellsEnabled: false,
+          fogEnabled: false
         },
-        players: [], // { id, name, token, isAI, connected, disconnectedAt, color, label, cornerName, startR, startC, r, c, cards, cardIdx, totalCards }
+        players: [],
         board: null,
         spare: null,
         currentPlayer: 0,
         phase: "SHIFT", // SHIFT | MOVE
         forbiddenArrowId: null,
         turnCount: 1,
+        maxRounds: 14,
+        sharedDeck: [],
+        sharedIdx: 0,
+        coopGoal: 6,
+        coopFound: 0,
+        coopOutcome: null, // 'WIN' | 'LOSE' | null
+        rushGoal: 5,
+        activeWallPass: false,
         logs: [],
         winnerId: null,
         pendingAiTarget: null,
@@ -78,6 +89,25 @@ export class LabyrinthRoom extends DurableObject {
       this.saveState();
     }
     return this.room;
+  }
+
+  getSharedTargetId() {
+    const r = this.room;
+    if (!r || r.status === "LOBBY") return null;
+    if (r.config.ruleset === "rush") {
+      return r.sharedDeck[r.sharedIdx] || null;
+    }
+    if (r.config.ruleset === "coop") {
+      return r.coopFound < r.coopGoal ? (r.sharedDeck[r.coopFound] || null) : null;
+    }
+    return null;
+  }
+
+  getModeContext() {
+    return {
+      ruleset: this.room.config.ruleset || "classic",
+      sharedTargetId: this.getSharedTargetId()
+    };
   }
 
   addLog(text) {
@@ -103,9 +133,7 @@ export class LabyrinthRoom extends DurableObject {
       }
     }
     for (const p of this.room.players) {
-      if (!p.isAI) {
-        p.connected = connectedIds.has(p.id);
-      }
+      if (!p.isAI) p.connected = connectedIds.has(p.id);
     }
   }
 
@@ -115,9 +143,7 @@ export class LabyrinthRoom extends DurableObject {
     );
     if (currentHost) return;
     const nextHuman = this.room.players.find((p) => !p.isAI && p.connected);
-    if (nextHuman) {
-      this.room.hostId = nextHuman.id;
-    }
+    if (nextHuman) this.room.hostId = nextHuman.id;
   }
 
   buildPersonalizedPayload(viewerId) {
@@ -126,15 +152,25 @@ export class LabyrinthRoom extends DurableObject {
     if (r.status === "PLAYING" && r.phase === "MOVE" && r.board) {
       const cp = r.players[r.currentPlayer];
       if (cp && cp.id === viewerId) {
-        const reach = computeReachable(r.board, cp.r, cp.c);
+        const reach = computeReachable(r.board, cp.r, cp.c, Boolean(r.activeWallPass));
         for (const [k, path] of reach.entries()) {
           reachableObj[k] = path;
         }
       }
     }
 
+    const sharedTargetId = this.getSharedTargetId();
+
     const sanitizedPlayers = r.players.map((p) => {
       const isViewer = p.id === viewerId;
+      let currentTargetId = null;
+      if (r.status !== "LOBBY") {
+        if (r.config.ruleset === "classic") {
+          currentTargetId = isViewer && p.cardIdx < p.totalCards ? p.cards[p.cardIdx] : null;
+        } else {
+          currentTargetId = sharedTargetId;
+        }
+      }
       return {
         id: p.id,
         name: p.name,
@@ -150,10 +186,8 @@ export class LabyrinthRoom extends DurableObject {
         c: p.c,
         cardIdx: p.cardIdx,
         totalCards: p.totalCards,
-        currentTargetId:
-          isViewer && r.status !== "LOBBY" && p.cardIdx < p.totalCards
-            ? p.cards[p.cardIdx]
-            : null
+        spells: p.spells || { wall_pass: 0, double_shift: 0, swap: 0 },
+        currentTargetId
       };
     });
 
@@ -176,6 +210,13 @@ export class LabyrinthRoom extends DurableObject {
         phase: r.phase,
         forbiddenArrowId: r.forbiddenArrowId,
         turnCount: r.turnCount,
+        maxRounds: r.maxRounds,
+        sharedTargetId,
+        coopGoal: r.coopGoal,
+        coopFound: r.coopFound,
+        coopOutcome: r.coopOutcome,
+        rushGoal: r.rushGoal,
+        activeWallPass: Boolean(r.activeWallPass),
         logs: r.logs,
         winnerId: r.winnerId,
         reachable: reachableObj,
@@ -194,9 +235,7 @@ export class LabyrinthRoom extends DurableObject {
         if (toast) {
           ws.send(JSON.stringify({ type: "toast", message: toast }));
         }
-      } catch {
-        // Ignore broken sockets; webSocketClose will clean up
-      }
+      } catch {}
     }
   }
 
@@ -217,11 +256,8 @@ export class LabyrinthRoom extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
 
-    // Room metadata check
     if (url.pathname.endsWith("/info")) {
-      if (!this.room) {
-        return Response.json({ exists: false }, { status: 404 });
-      }
+      if (!this.room) return Response.json({ exists: false }, { status: 404 });
       this.syncConnectionFlags();
       return Response.json({
         exists: true,
@@ -234,14 +270,12 @@ export class LabyrinthRoom extends DurableObject {
       });
     }
 
-    // Initialize room explicitly on POST /init
     if (url.pathname.endsWith("/init") && request.method === "POST") {
       const { roomCode } = await request.json();
       this.ensureRoom(roomCode);
       return Response.json({ ok: true, roomCode });
     }
 
-    // WebSocket upgrade
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("Expected WebSocket upgrade", { status: 426 });
     }
@@ -257,13 +291,11 @@ export class LabyrinthRoom extends DurableObject {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
 
-    // 1. Try matching existing player by token (seamless reconnect!)
     let player = token
       ? this.room.players.find((p) => !p.isAI && p.token === token)
       : null;
     let isReconnect = false;
 
-    // 2. Or explicit reclaim of a disconnected seat (if switching devices)
     if (!player && reclaimParam !== null && reclaimParam !== "") {
       const seatId = Number(reclaimParam);
       const candidate = this.room.players.find(
@@ -279,19 +311,13 @@ export class LabyrinthRoom extends DurableObject {
 
     if (player) {
       isReconnect = true;
-      // Close any previous open socket for this seat
       for (const oldWs of this.getActiveSocketsForPlayer(player.id)) {
-        try {
-          oldWs.close(4000, "Reconnected from another tab");
-        } catch {}
+        try { oldWs.close(4000, "Reconnected from another tab"); } catch {}
       }
       player.connected = true;
       player.disconnectedAt = null;
-      if (this.room.status === "LOBBY" && rawName) {
-        player.name = rawName;
-      }
+      if (this.room.status === "LOBBY" && rawName) player.name = rawName;
     } else {
-      // New player joining
       if (this.room.status !== "LOBBY") {
         const disconnectedSeats = this.room.players
           .filter((p) => !p.isAI && !p.connected)
@@ -315,17 +341,12 @@ export class LabyrinthRoom extends DurableObject {
       if (this.room.players.length >= 4) {
         this.ctx.acceptWebSocket(server);
         server.send(
-          JSON.stringify({
-            type: "error",
-            code: "ROOM_FULL",
-            message: "房間已滿（最多 4 位玩家）。"
-          })
+          JSON.stringify({ type: "error", code: "ROOM_FULL", message: "房間已滿（最多 4 位玩家）。" })
         );
         server.close(4002, "Room full");
         return new Response(null, { status: 101, webSocket: client });
       }
 
-      // Assign lowest free seat id 0..3
       const usedIds = new Set(this.room.players.map((p) => p.id));
       let seatId = 0;
       while (usedIds.has(seatId)) seatId++;
@@ -347,13 +368,12 @@ export class LabyrinthRoom extends DurableObject {
         c: preset.corner.c,
         cards: [],
         cardIdx: 0,
-        totalCards: 0
+        totalCards: 0,
+        spells: { wall_pass: 1, double_shift: 1, swap: 1 }
       };
       this.room.players.push(player);
       this.room.players.sort((a, b) => a.id - b.id);
-      if (this.room.hostId === null) {
-        this.room.hostId = player.id;
-      }
+      if (this.room.hostId === null) this.room.hostId = player.id;
       this.addLog(`👋 ${player.name} 加入咗房間！`);
     }
 
@@ -362,7 +382,6 @@ export class LabyrinthRoom extends DurableObject {
 
     if (isReconnect) {
       this.addLog(`🔄 ${player.name} 已重新連線，收回控制權！`);
-      // If it was their turn and AI was waiting to take over, cancel alarm!
       if (
         this.room.status === "PLAYING" &&
         this.room.players[this.room.currentPlayer]?.id === player.id
@@ -386,9 +405,7 @@ export class LabyrinthRoom extends DurableObject {
     let msg;
     try {
       msg = JSON.parse(typeof rawMessage === "string" ? rawMessage : new TextDecoder().decode(rawMessage));
-    } catch {
-      return;
-    }
+    } catch { return; }
 
     if (msg.type === "ping") {
       ws.send(JSON.stringify({ type: "pong" }));
@@ -397,17 +414,25 @@ export class LabyrinthRoom extends DurableObject {
 
     const sender = this.room.players.find((p) => p.id === att.playerId);
     if (!sender) return;
-
     const isHost = this.room.hostId === sender.id;
 
     // Lobby actions
     if (this.room.status === "LOBBY") {
       if (msg.type === "set_config" && isHost) {
+        if (msg.ruleset === "classic" || msg.ruleset === "rush" || msg.ruleset === "coop") {
+          this.room.config.ruleset = msg.ruleset;
+        }
         if (msg.aiDiff === "easy" || msg.aiDiff === "smart") {
           this.room.config.aiDiff = msg.aiDiff;
         }
         if (msg.cardsMode === "quick" || msg.cardsMode === "standard") {
           this.room.config.cardsMode = msg.cardsMode;
+        }
+        if (typeof msg.spellsEnabled === "boolean") {
+          this.room.config.spellsEnabled = msg.spellsEnabled;
+        }
+        if (typeof msg.fogEnabled === "boolean") {
+          this.room.config.fogEnabled = msg.fogEnabled;
         }
         this.saveState();
         this.broadcast();
@@ -437,7 +462,8 @@ export class LabyrinthRoom extends DurableObject {
           c: preset.corner.c,
           cards: [],
           cardIdx: 0,
-          totalCards: 0
+          totalCards: 0,
+          spells: { wall_pass: 1, double_shift: 1, swap: 1 }
         });
         this.room.players.sort((a, b) => a.id - b.id);
         this.addLog(`🤖 房主加入了電腦 AI`);
@@ -470,12 +496,13 @@ export class LabyrinthRoom extends DurableObject {
       }
     }
 
-    // Rematch after Game Over
     if (this.room.status === "GAMEOVER" && msg.type === "rematch" && isHost) {
       this.room.status = "LOBBY";
       this.room.board = null;
       this.room.spare = null;
       this.room.winnerId = null;
+      this.room.coopOutcome = null;
+      this.room.activeWallPass = false;
       this.room.lastMovePath = null;
       this.room.lastPushArrow = null;
       this.room.pendingAiTarget = null;
@@ -514,9 +541,55 @@ export class LabyrinthRoom extends DurableObject {
         return;
       }
 
+      // Magic Spells during MOVE phase
+      if (msg.type === "use_spell" && this.room.phase === "MOVE" && this.room.config.spellsEnabled) {
+        const spell = msg.spell;
+        if (!cp.spells || !cp.spells[spell] || cp.spells[spell] <= 0) return;
+
+        if (spell === "wall_pass") {
+          if (this.room.activeWallPass) return;
+          cp.spells.wall_pass--;
+          this.room.activeWallPass = true;
+          const note = `🧱 ${cp.name} 施展咗「穿牆術」！今步可以穿過一幅牆！`;
+          this.addLog(note);
+          this.saveState();
+          this.broadcast(note);
+          return;
+        }
+
+        if (spell === "double_shift") {
+          cp.spells.double_shift--;
+          this.room.phase = "SHIFT";
+          this.room.activeWallPass = false;
+          const note = `🔄 ${cp.name} 施展咗「連推兩次」！可以再推一次迷宮！`;
+          this.addLog(note);
+          this.saveState();
+          this.broadcast(note);
+          return;
+        }
+
+        if (spell === "swap") {
+          const others = this.room.players.filter((p) => p.id !== cp.id);
+          if (others.length === 0) return;
+          const target = others.find((p) => p.id === msg.targetPlayerId) || others[0];
+          cp.spells.swap--;
+          const tmpR = cp.r;
+          const tmpC = cp.c;
+          cp.r = target.r;
+          cp.c = target.c;
+          target.r = tmpR;
+          target.c = tmpC;
+          const note = `🌀 ${cp.name} 同 ${target.name} 互換咗位置！`;
+          this.addLog(note);
+          this.saveState();
+          this.broadcast(note);
+          return;
+        }
+      }
+
       if (msg.type === "move" && this.room.phase === "MOVE") {
         const { r, c } = msg;
-        const reach = computeReachable(this.room.board, cp.r, cp.c);
+        const reach = computeReachable(this.room.board, cp.r, cp.c, Boolean(this.room.activeWallPass));
         const path = reach.get(`${r},${c}`);
         if (!path) return;
 
@@ -532,8 +605,18 @@ export class LabyrinthRoom extends DurableObject {
     const { board, spare } = generateBoardAndSpare();
     const deck = shuffle(TREASURES.map((t) => t.id));
     const count = this.room.players.length;
-    const cardsPerPlayer =
-      this.room.config.cardsMode === "quick" ? 5 : Math.floor(24 / count);
+    const isQuick = this.room.config.cardsMode === "quick";
+    const ruleset = this.room.config.ruleset || "classic";
+
+    const cardsPerPlayer = isQuick ? 5 : Math.floor(24 / count);
+    this.room.rushGoal = isQuick ? 5 : 8;
+    this.room.coopGoal = isQuick ? 6 : 10;
+    this.room.coopFound = 0;
+    this.room.coopOutcome = null;
+    this.room.maxRounds = isQuick ? 14 : 22;
+    this.room.sharedDeck = deck;
+    this.room.sharedIdx = 0;
+    this.room.activeWallPass = false;
 
     this.room.players.forEach((p, idx) => {
       const preset = PLAYER_PRESETS[p.id];
@@ -541,9 +624,21 @@ export class LabyrinthRoom extends DurableObject {
       p.startC = preset.corner.c;
       p.r = preset.corner.r;
       p.c = preset.corner.c;
-      p.cards = deck.slice(idx * cardsPerPlayer, (idx + 1) * cardsPerPlayer);
       p.cardIdx = 0;
-      p.totalCards = p.cards.length;
+      p.spells = this.room.config.spellsEnabled
+        ? { wall_pass: 1, double_shift: 1, swap: 1 }
+        : { wall_pass: 0, double_shift: 0, swap: 0 };
+
+      if (ruleset === "classic") {
+        p.cards = deck.slice(idx * cardsPerPlayer, (idx + 1) * cardsPerPlayer);
+        p.totalCards = p.cards.length;
+      } else if (ruleset === "rush") {
+        p.cards = [];
+        p.totalCards = this.room.rushGoal;
+      } else {
+        p.cards = [];
+        p.totalCards = this.room.coopGoal;
+      }
     });
 
     this.room.board = board;
@@ -557,7 +652,14 @@ export class LabyrinthRoom extends DurableObject {
     this.room.pendingAiTarget = null;
     this.room.lastMovePath = null;
     this.room.lastPushArrow = null;
-    this.room.logs = [`開局！每人需收集 ${cardsPerPlayer} 件寶物再返起點。`];
+
+    if (ruleset === "rush") {
+      this.room.logs = [`🌟 搶寶大亂鬥開局！最快搶到 ${this.room.rushGoal} 件寶物勝出！`];
+    } else if (ruleset === "coop") {
+      this.room.logs = [`🤝 合作逃出迷宮！限時 ${this.room.maxRounds} 回合內一齊搵齊 ${this.room.coopGoal} 件寶物再全隊返城堡！`];
+    } else {
+      this.room.logs = [`開局！每人需收集 ${cardsPerPlayer} 件寶物再返起點。`];
+    }
   }
 
   applyPush(arrowId, isAutoTakeover) {
@@ -569,6 +671,7 @@ export class LabyrinthRoom extends DurableObject {
     this.room.players = sim.players;
     this.room.forbiddenArrowId = sim.forbiddenArrowId;
     this.room.phase = "MOVE";
+    this.room.activeWallPass = false;
     this.room.lastPushArrow = arrowId;
     this.room.lastMovePath = null;
 
@@ -582,32 +685,88 @@ export class LabyrinthRoom extends DurableObject {
     cp.c = targetC;
     this.room.lastMovePath = path;
     this.room.pendingAiTarget = null;
+    this.room.activeWallPass = false;
 
     let toast = null;
     const landedTile = this.room.board[cp.r][cp.c];
+    const ruleset = this.room.config.ruleset || "classic";
 
-    if (cp.cardIdx < cp.totalCards) {
-      const targetId = cp.cards[cp.cardIdx];
-      if (landedTile.treasure === targetId) {
+    if (ruleset === "rush") {
+      const targetId = this.getSharedTargetId();
+      if (targetId && landedTile.treasure === targetId) {
         const tInfo = TREASURE_MAP[targetId];
         cp.cardIdx++;
-        const remaining = cp.totalCards - cp.cardIdx;
-        toast =
-          remaining > 0
-            ? `${cp.name} 收集到 ${tInfo.icon} ${tInfo.name}！（尚餘 ${remaining} 件）`
-            : `${cp.name} 搵齊所有寶物！返去 ${cp.cornerName} 即刻贏！`;
-        this.addLog(`✨ ${toast}`);
+        this.room.sharedIdx = (this.room.sharedIdx + 1) % this.room.sharedDeck.length;
+        if (cp.cardIdx >= this.room.rushGoal) {
+          this.room.status = "GAMEOVER";
+          this.room.winnerId = cp.id;
+          toast = `🏆 ${cp.name} 搶到第 ${this.room.rushGoal} 件寶物，贏得搶寶大亂鬥！`;
+          this.addLog(toast);
+          return toast;
+        }
+        toast = `🌟 ${cp.name} 搶到 ${tInfo.icon} ${tInfo.name}！（${cp.cardIdx}/${this.room.rushGoal} 分）`;
+        this.addLog(toast);
       }
-    } else if (cp.r === cp.startR && cp.c === cp.startC) {
-      this.room.status = "GAMEOVER";
-      this.room.winnerId = cp.id;
-      toast = `🏆 ${cp.name} 返到起點，贏得今局！`;
-      this.addLog(toast);
-      return toast;
+    } else if (ruleset === "coop") {
+      const targetId = this.getSharedTargetId();
+      if (targetId && landedTile.treasure === targetId) {
+        const tInfo = TREASURE_MAP[targetId];
+        this.room.coopFound++;
+        cp.cardIdx++;
+        if (this.room.coopFound >= this.room.coopGoal) {
+          toast = `🎉 團隊搵齊全部 ${this.room.coopGoal} 件寶物！所有人快啲返城堡起點！`;
+        } else {
+          toast = `🤝 ${cp.name} 幫團隊搵到 ${tInfo.icon} ${tInfo.name}！（${this.room.coopFound}/${this.room.coopGoal}）`;
+        }
+        this.addLog(toast);
+      }
+
+      if (this.room.coopFound >= this.room.coopGoal) {
+        const allHome = this.room.players.every((p) => p.r === p.startR && p.c === p.startC);
+        if (allHome) {
+          this.room.status = "GAMEOVER";
+          this.room.coopOutcome = "WIN";
+          this.room.winnerId = cp.id;
+          toast = `🏆 全隊成功逃出迷宮！合作大勝利！`;
+          this.addLog(toast);
+          return toast;
+        }
+      }
+    } else {
+      // Classic
+      if (cp.cardIdx < cp.totalCards) {
+        const targetId = cp.cards[cp.cardIdx];
+        if (landedTile.treasure === targetId) {
+          const tInfo = TREASURE_MAP[targetId];
+          cp.cardIdx++;
+          const remaining = cp.totalCards - cp.cardIdx;
+          toast =
+            remaining > 0
+              ? `${cp.name} 收集到 ${tInfo.icon} ${tInfo.name}！（尚餘 ${remaining} 件）`
+              : `${cp.name} 搵齊所有寶物！返去 ${cp.cornerName} 即刻贏！`;
+          this.addLog(`✨ ${toast}`);
+        }
+      } else if (cp.r === cp.startR && cp.c === cp.startC) {
+        this.room.status = "GAMEOVER";
+        this.room.winnerId = cp.id;
+        toast = `🏆 ${cp.name} 返到起點，贏得今局！`;
+        this.addLog(toast);
+        return toast;
+      }
     }
 
+    // Advance turn
     this.room.currentPlayer = (this.room.currentPlayer + 1) % this.room.players.length;
-    if (this.room.currentPlayer === 0) this.room.turnCount++;
+    if (this.room.currentPlayer === 0) {
+      this.room.turnCount++;
+      if (ruleset === "coop" && this.room.turnCount > this.room.maxRounds) {
+        this.room.status = "GAMEOVER";
+        this.room.coopOutcome = "LOSE";
+        toast = `⏰ 回合數用完！團隊差少少就逃出迷宮，再挑戰一次啦！`;
+        this.addLog(toast);
+        return toast;
+      }
+    }
     this.room.phase = "SHIFT";
     return toast;
   }
@@ -615,8 +774,6 @@ export class LabyrinthRoom extends DurableObject {
   async handleDisconnect(ws) {
     const att = ws.deserializeAttachment();
     if (!att || !this.room) return;
-
-    // If another socket is still active for the same player, do nothing
     if (this.getActiveSocketsForPlayer(att.playerId, ws).length > 0) return;
 
     const player = this.room.players.find((p) => p.id === att.playerId);
@@ -632,7 +789,6 @@ export class LabyrinthRoom extends DurableObject {
       this.saveState();
       this.broadcast(msg);
 
-      // If it's currently the disconnected player's turn, AI takes over after 2.5s grace period
       if (this.room.players[this.room.currentPlayer]?.id === player.id) {
         await this.scheduleAiIfNeeded(2500);
       }
@@ -658,7 +814,6 @@ export class LabyrinthRoom extends DurableObject {
     const cp = this.room.players[this.room.currentPlayer];
     if (!cp) return;
 
-    // Player reconnected in time — abort AI takeover!
     if (!cp.isAI && cp.connected) {
       this.room.pendingAiTarget = null;
       this.saveState();
@@ -667,6 +822,7 @@ export class LabyrinthRoom extends DurableObject {
 
     const isTakeover = !cp.isAI;
     const diff = isTakeover ? "smart" : this.room.config.aiDiff;
+    const modeCtx = this.getModeContext();
 
     if (this.room.phase === "SHIFT") {
       const choice = chooseBestAIMove(
@@ -675,7 +831,8 @@ export class LabyrinthRoom extends DurableObject {
         this.room.players,
         this.room.currentPlayer,
         this.room.forbiddenArrowId,
-        diff
+        diff,
+        modeCtx
       );
       this.room.spare.rot = choice.rot;
       this.room.pendingAiTarget = choice.bestCell;
@@ -687,10 +844,10 @@ export class LabyrinthRoom extends DurableObject {
     }
 
     if (this.room.phase === "MOVE") {
-      const reach = computeReachable(this.room.board, cp.r, cp.c);
+      const reach = computeReachable(this.room.board, cp.r, cp.c, false);
       let target = this.room.pendingAiTarget;
       if (!target || !reach.has(`${target.r},${target.c}`)) {
-        target = chooseBestReachableCell(this.room.board, cp, diff);
+        target = chooseBestReachableCell(this.room.board, cp, diff, modeCtx);
       }
       const path = reach.get(`${target.r},${target.c}`) || [{ r: cp.r, c: cp.c }];
       const toast = this.applyMove(target.r, target.c, path);
@@ -705,7 +862,6 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // POST /api/rooms -> create a new room code
     if (url.pathname === "/api/rooms" && request.method === "POST") {
       const roomCode = generateRoomCode();
       const stub = env.LABYRINTH_ROOM.getByName(roomCode);
@@ -717,7 +873,6 @@ export default {
       return Response.json({ roomCode });
     }
 
-    // GET /api/rooms/:code/info -> check room status
     const infoMatch = url.pathname.match(/^\/api\/rooms\/([A-Za-z0-9]{4})\/info$/);
     if (infoMatch && request.method === "GET") {
       const code = infoMatch[1].toUpperCase();
@@ -725,7 +880,6 @@ export default {
       return stub.fetch("https://room.internal/info");
     }
 
-    // GET /api/rooms/:code/ws -> upgrade WebSocket to Durable Object
     const wsMatch = url.pathname.match(/^\/api\/rooms\/([A-Za-z0-9]{4})\/ws$/);
     if (wsMatch) {
       const code = wsMatch[1].toUpperCase();
@@ -735,7 +889,6 @@ export default {
       return stub.fetch(new Request(forwardUrl.toString(), request));
     }
 
-    // Serve static frontend assets (public/index.html)
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);
     }

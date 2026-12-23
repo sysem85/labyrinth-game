@@ -882,6 +882,114 @@
       gap: 7px;
     }
     .victory-row { display: flex; align-items: center; justify-content: space-between; }
+
+    /* Mode Banner (Rush / Co-op) */
+    .mode-banner {
+      width: 100%;
+      max-width: 600px;
+      margin-bottom: 8px;
+      padding: 8px 14px;
+      border-radius: 12px;
+      background: linear-gradient(90deg, rgba(245, 176, 49, 0.2), rgba(56, 189, 248, 0.16));
+      border: 1px solid rgba(245, 176, 49, 0.55);
+      color: var(--fg);
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* Magic Spells Panel */
+    .spells-panel {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+    }
+
+    .spells-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .spells-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .spell-btn {
+      padding: 7px 6px;
+      border-radius: 10px;
+      border: 1.5px solid rgba(192, 132, 252, 0.55);
+      background: linear-gradient(180deg, rgba(124, 58, 237, 0.22), rgba(88, 28, 135, 0.28));
+      color: var(--fg);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .spell-btn:hover:not(:disabled) {
+      transform: translateY(-2px);
+      filter: brightness(1.18);
+      box-shadow: 0 4px 12px rgba(139, 92, 246, 0.4);
+    }
+
+    .spell-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+      filter: grayscale(0.7);
+    }
+
+    .spell-btn.spell-active {
+      border-color: #fde047;
+      box-shadow: 0 0 14px rgba(253, 224, 71, 0.8);
+      background: rgba(234, 179, 8, 0.28);
+    }
+
+    .swap-picker {
+      margin-top: 8px;
+      padding: 8px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid rgba(192, 132, 252, 0.5);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+    }
+
+    /* Torchlight Fog of War */
+    .tile-cell.fog-dark .fog-overlay {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 30% 30%, #1e293b 0%, #0b1020 85%);
+      z-index: 20;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: rgba(148, 163, 184, 0.35);
+      font-size: 14px;
+    }
+
+    .tile-cell.fog-dark .treasure-medallion,
+    .tile-cell.fog-dark .pawn-wrap {
+      opacity: 0;
+    }
+
+    .tile-cell.torch-center {
+      box-shadow: inset 0 0 18px rgba(251, 191, 36, 0.55);
+    }
   </style>
 </head>
 <body>
@@ -927,6 +1035,8 @@
 
     <!-- Left / Center: Game Board -->
     <section class="board-col">
+      <div id="mode-status-banner" class="mode-banner hidden"></div>
+
       <div class="turn-strip">
         <div class="turn-strip-left">
           <span id="strip-pawn-dot" class="dot"></span>
@@ -976,6 +1086,26 @@
             第一步：旋轉多出板塊，再揀一個金色箭咀推入迷宮。
           </p>
           <button id="btn-stay" type="button" class="btn hidden">留喺原位</button>
+        </div>
+
+        <!-- Magic Spells Bar -->
+        <div id="spells-panel" class="spells-panel hidden">
+          <div id="spells-title" class="spells-title">🪄 魔法道具（移動階段可用）</div>
+          <div class="spells-grid">
+            <button id="btn-spell-wall" type="button" class="spell-btn">
+              <span id="lbl-spell-wall">🧱 穿牆術</span>
+              <span id="cnt-spell-wall" style="opacity:0.8;">x1</span>
+            </button>
+            <button id="btn-spell-double" type="button" class="spell-btn">
+              <span id="lbl-spell-double">🔄 連推兩次</span>
+              <span id="cnt-spell-double" style="opacity:0.8;">x1</span>
+            </button>
+            <button id="btn-spell-swap" type="button" class="spell-btn">
+              <span id="lbl-spell-swap">🌀 換位魔法</span>
+              <span id="cnt-spell-swap" style="opacity:0.8;">x1</span>
+            </button>
+          </div>
+          <div id="swap-picker" class="swap-picker hidden"></div>
         </div>
       </div>
 
@@ -1081,6 +1211,38 @@
       <!-- OFFLINE (SOLO / PASS) PANEL -->
       <div id="offline-setup-panel" class="hidden">
         <div class="field">
+          <span id="lbl-offline-ruleset" class="field-label">玩法規則</span>
+          <div class="opt-grid-3">
+            <button data-ruleset="classic" type="button" class="opt-btn ruleset-opt">
+              <div class="opt-title">🏰 經典原版</div>
+              <div class="opt-desc">各自搵秘密寶物</div>
+            </button>
+            <button data-ruleset="rush" type="button" class="opt-btn ruleset-opt">
+              <div class="opt-title">🌟 搶寶大亂鬥</div>
+              <div class="opt-desc">全場搶同一件寶</div>
+            </button>
+            <button data-ruleset="coop" type="button" class="opt-btn ruleset-opt">
+              <div class="opt-title">🤝 親子合作</div>
+              <div class="opt-desc">限時合作返城堡</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span id="lbl-offline-mods" class="field-label">特色加料模式（可同時開關）</span>
+          <div class="opt-grid-2">
+            <button id="toggle-offline-spells" type="button" class="opt-btn">
+              <div class="opt-title">🪄 魔法道具</div>
+              <div class="opt-desc">穿牆／連推／換位</div>
+            </button>
+            <button id="toggle-offline-fog" type="button" class="opt-btn">
+              <div class="opt-title">🔦 黑暗火把</div>
+              <div class="opt-desc">只照亮周圍 2 格</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
           <span class="field-label">總人數</span>
           <div class="opt-grid-3">
             <button data-players="2" type="button" class="opt-btn pcount-opt">2 人</button>
@@ -1106,7 +1268,7 @@
         </div>
 
         <div class="field">
-          <span class="field-label">每位玩家目標寶物數</span>
+          <span class="field-label">局數長度</span>
           <div class="opt-grid-2">
             <button data-cards="quick" type="button" class="opt-btn cards-opt">⚡ 快速試玩（5 張）</button>
             <button data-cards="standard" type="button" class="opt-btn cards-opt">🏆 原版標準（24 張平分）</button>
@@ -1151,7 +1313,24 @@
       <!-- Host settings -->
       <div id="lobby-host-settings" class="hidden">
         <div class="field">
-          <span class="field-label">每位玩家目標寶物數</span>
+          <span id="lbl-lobby-ruleset" class="field-label">玩法規則</span>
+          <div class="opt-grid-3">
+            <button id="lobby-rs-classic" type="button" class="opt-btn">🏰 經典</button>
+            <button id="lobby-rs-rush" type="button" class="opt-btn">🌟 搶寶</button>
+            <button id="lobby-rs-coop" type="button" class="opt-btn">🤝 合作</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span id="lbl-lobby-mods" class="field-label">特色加料模式</span>
+          <div class="opt-grid-2">
+            <button id="lobby-mod-spells" type="button" class="opt-btn">🪄 魔法道具</button>
+            <button id="lobby-mod-fog" type="button" class="opt-btn">🔦 黑暗火把</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">局數長度</span>
           <div class="opt-grid-2">
             <button id="lobby-cards-quick" type="button" class="opt-btn">⚡ 快速（5 張）</button>
             <button id="lobby-cards-std" type="button" class="opt-btn">🏆 標準（24 張平分）</button>
@@ -1394,6 +1573,9 @@
 
       const config = {
         mode: isFileProto ? 'solo' : 'online', // 'online' | 'solo' | 'pass'
+        ruleset: 'classic', // 'classic' | 'rush' | 'coop'
+        spellsEnabled: false,
+        fogEnabled: false,
         playerCount: 2,
         aiDiff: 'smart',
         cardsMode: 'quick',
@@ -1663,6 +1845,9 @@
 
         state = {
           isOnline: true,
+          ruleset: room.config?.ruleset || 'classic',
+          spellsEnabled: Boolean(room.config?.spellsEnabled),
+          fogEnabled: Boolean(room.config?.fogEnabled),
           board: room.board,
           spare: room.spare,
           players: room.players,
@@ -1671,6 +1856,13 @@
           forbiddenArrowId: room.forbiddenArrowId,
           reachableMap: reachMap,
           turnCount: room.turnCount,
+          maxRounds: room.maxRounds || 14,
+          sharedTargetId: room.sharedTargetId || null,
+          coopGoal: room.coopGoal || 6,
+          coopFound: room.coopFound || 0,
+          coopOutcome: room.coopOutcome || null,
+          rushGoal: room.rushGoal || 5,
+          activeWallPass: Boolean(room.activeWallPass),
           logs: room.logs || [],
           winner: room.winnerId !== null ? room.players.find(p => p.id === room.winnerId) : null,
           aiHighlightArrow: room.lastPushArrow,
@@ -1681,21 +1873,24 @@
         pendingSlideArrowId = null;
         isPawnHopping = false;
 
-        if (room.status === 'GAMEOVER' && state.winner) {
+        if (room.status === 'GAMEOVER') {
           showVictoryModal();
         } else {
           document.getElementById('victory-modal').classList.add('hidden');
         }
       }
 
+      let lastLobbyRoom = null;
+
       function renderOnlineLobby(room) {
+        lastLobbyRoom = room;
         const modal = document.getElementById('lobby-modal');
         modal.classList.remove('hidden');
         document.getElementById('lobby-code-text').textContent = room.code;
         document.getElementById('lobby-player-count').textContent = room.players.length;
         document.getElementById('lobby-role-sub').textContent = online.isHost
-          ? '你係房主！邀請朋友入房，或者加 AI 填滿座位即可開局'
-          : '已加入房間，等待房主開始遊戲';
+          ? tr('lobbyHostSub')
+          : tr('lobbyGuestSub');
 
         const listEl = document.getElementById('lobby-players-list');
         listEl.innerHTML = '';
@@ -1708,11 +1903,11 @@
             <div class="player-left">
               <span class="dot" style="width:11px; height:11px; background:${p.color};"></span>
               <span>${p.name}</span>
-              ${isMe ? '<span class="mini-tag tag-you">你</span>' : ''}
-              ${isHost ? '<span class="mini-tag tag-host">房主</span>' : ''}
-              ${p.aiTakeover ? '<span class="mini-tag tag-ai-takeover">離線</span>' : ''}
+              ${isMe ? `<span class="mini-tag tag-you">${tr('tagYou')}</span>` : ''}
+              ${isHost ? `<span class="mini-tag tag-host">${tr('tagHost')}</span>` : ''}
+              ${p.aiTakeover ? `<span class="mini-tag tag-ai-takeover">${tr('tagAiTakeover')}</span>` : ''}
             </div>
-            <span style="font-size:11px; color:var(--muted);">${p.isAI ? '🤖 AI' : (p.connected ? '🟢 就緒' : '⚪ 離線')}</span>
+            <span style="font-size:11px; color:var(--muted);">${p.isAI ? '🤖 AI' : (p.connected ? tr('statusReady') : tr('statusOffline'))}</span>
           `;
           listEl.appendChild(row);
         }
@@ -1729,6 +1924,13 @@
           document.getElementById('btn-lobby-add-ai').disabled = room.players.length >= 4;
           document.getElementById('btn-lobby-rem-ai').disabled = !room.players.some(p => p.isAI);
           document.getElementById('btn-lobby-start').disabled = room.players.length < 2;
+
+          const rs = room.config.ruleset || 'classic';
+          document.getElementById('lobby-rs-classic').classList.toggle('selected', rs === 'classic');
+          document.getElementById('lobby-rs-rush').classList.toggle('selected', rs === 'rush');
+          document.getElementById('lobby-rs-coop').classList.toggle('selected', rs === 'coop');
+          document.getElementById('lobby-mod-spells').classList.toggle('selected', Boolean(room.config.spellsEnabled));
+          document.getElementById('lobby-mod-fog').classList.toggle('selected', Boolean(room.config.fogEnabled));
 
           document.getElementById('lobby-cards-quick').classList.toggle('selected', room.config.cardsMode === 'quick');
           document.getElementById('lobby-cards-std').classList.toggle('selected', room.config.cardsMode === 'standard');
@@ -1825,13 +2027,18 @@
         const spare = shuffledMovable[idx];
 
         const deck = shuffle(TREASURES.map(t => t.id));
-        const cardsPerPlayer = config.cardsMode === 'quick' ? 5 : Math.floor(24 / config.playerCount);
+        const isQuick = config.cardsMode === 'quick';
+        const ruleset = config.ruleset || 'classic';
+        const cardsPerPlayer = isQuick ? 5 : Math.floor(24 / config.playerCount);
+        const rushGoal = isQuick ? 5 : 8;
+        const coopGoal = isQuick ? 6 : 10;
+        const maxRounds = isQuick ? 14 : 22;
 
         const players = [];
         for (let i = 0; i < config.playerCount; i++) {
           const preset = PLAYER_PRESETS[i];
           const isAI = config.mode === 'solo' && i > 0;
-          const hand = deck.slice(i * cardsPerPlayer, (i + 1) * cardsPerPlayer);
+          const hand = ruleset === 'classic' ? deck.slice(i * cardsPerPlayer, (i + 1) * cardsPerPlayer) : [];
           players.push({
             id: i,
             name: isAI ? `電腦 AI ${i}` : (config.mode === 'solo' ? '你' : `玩家 ${i + 1}`),
@@ -1847,13 +2054,23 @@
             c: preset.corner.c,
             cards: hand,
             cardIdx: 0,
-            totalCards: hand.length,
-            currentTargetId: hand[0]
+            totalCards: ruleset === 'classic' ? hand.length : (ruleset === 'rush' ? rushGoal : coopGoal),
+            spells: config.spellsEnabled ? { wall_pass: 1, double_shift: 1, swap: 1 } : { wall_pass: 0, double_shift: 0, swap: 0 },
+            currentTargetId: ruleset === 'classic' ? hand[0] : deck[0]
           });
         }
 
+        const startLog = ruleset === 'rush'
+          ? `🌟 搶寶大亂鬥開局！最快搶到 ${rushGoal} 件寶物勝出！`
+          : ruleset === 'coop'
+            ? `🤝 親子合作逃出迷宮！限時 ${maxRounds} 回合內搵齊 ${coopGoal} 件寶物再全隊返城堡！`
+            : `開局！每人需收集 ${cardsPerPlayer} 件寶物再返起點。`;
+
         state = {
           isOnline: false,
+          ruleset,
+          spellsEnabled: Boolean(config.spellsEnabled),
+          fogEnabled: Boolean(config.fogEnabled),
           board,
           spare,
           players,
@@ -1862,7 +2079,16 @@
           forbiddenArrowId: null,
           reachableMap: new Map(),
           turnCount: 1,
-          logs: [`開局！每人需收集 ${cardsPerPlayer} 件寶物再返起點。`],
+          maxRounds,
+          sharedDeck: deck,
+          sharedIdx: 0,
+          sharedTargetId: ruleset === 'classic' ? null : deck[0],
+          coopGoal,
+          coopFound: 0,
+          coopOutcome: null,
+          rushGoal,
+          activeWallPass: false,
+          logs: [startLog],
           winner: null,
           aiHighlightArrow: null
         };
@@ -1875,8 +2101,8 @@
 
         const sub = document.getElementById('header-subtitle');
         sub.textContent = config.mode === 'solo'
-          ? `單人離線模式 · vs ${config.playerCount - 1} 位${config.aiDiff === 'smart' ? '進階' : '輕鬆'} AI`
-          : `本機多人模式 · ${config.playerCount} 位玩家輪流對戰`;
+          ? tr('subSolo', config.playerCount - 1, config.aiDiff === 'smart')
+          : tr('subPass', config.playerCount);
 
         renderAll();
       }
@@ -1915,32 +2141,76 @@
         return { board: newBoard, spare: pushedOut, players: newPlayers, forbiddenArrowId: arrow.opposite };
       }
 
-      function computeReachable(board, startR, startC) {
-        const visited = new Map();
-        const queue = [{ r: startR, c: startC, path: [{ r: startR, c: startC }] }];
-        visited.set(`${startR},${startC}`, [{ r: startR, c: startC }]);
+      function computeReachable(board, startR, startC, allowWallPass = false) {
+        if (!allowWallPass) {
+          const visited = new Map();
+          const queue = [{ r: startR, c: startC, path: [{ r: startR, c: startC }] }];
+          visited.set(`${startR},${startC}`, [{ r: startR, c: startC }]);
+
+          while (queue.length > 0) {
+            const cur = queue.shift();
+            const curOpen = getOpenings(board[cur.r][cur.c].type, board[cur.r][cur.c].rot);
+            for (let d = 0; d < 4; d++) {
+              if (!curOpen[d]) continue;
+              const nr = cur.r + DIRS[d].dr;
+              const nc = cur.c + DIRS[d].dc;
+              if (nr < 0 || nr >= 7 || nc < 0 || nc >= 7) continue;
+              const key = `${nr},${nc}`;
+              if (visited.has(key)) continue;
+              const nextOpen = getOpenings(board[nr][nc].type, board[nr][nc].rot);
+              if (!nextOpen[(d + 2) % 4]) continue;
+              const nextPath = [...cur.path, { r: nr, c: nc }];
+              visited.set(key, nextPath);
+              queue.push({ r: nr, c: nc, path: nextPath });
+            }
+          }
+          return visited;
+        }
+
+        // BFS with 1 wall-pass charge
+        const bestPaths = new Map();
+        const seen = new Set([`${startR},${startC},0`]);
+        const queue = [{ r: startR, c: startC, usedWall: 0, path: [{ r: startR, c: startC }] }];
+        bestPaths.set(`${startR},${startC}`, [{ r: startR, c: startC }]);
 
         while (queue.length > 0) {
           const cur = queue.shift();
           const curOpen = getOpenings(board[cur.r][cur.c].type, board[cur.r][cur.c].rot);
           for (let d = 0; d < 4; d++) {
-            if (!curOpen[d]) continue;
             const nr = cur.r + DIRS[d].dr;
             const nc = cur.c + DIRS[d].dc;
             if (nr < 0 || nr >= 7 || nc < 0 || nc >= 7) continue;
-            const key = `${nr},${nc}`;
-            if (visited.has(key)) continue;
             const nextOpen = getOpenings(board[nr][nc].type, board[nr][nc].rot);
-            if (!nextOpen[(d + 2) % 4]) continue;
+            const isOpen = curOpen[d] && nextOpen[(d + 2) % 4];
+            const nextUsed = isOpen ? cur.usedWall : cur.usedWall + 1;
+            if (nextUsed > 1) continue;
+            const sk = `${nr},${nc},${nextUsed}`;
+            if (seen.has(sk)) continue;
+            seen.add(sk);
             const nextPath = [...cur.path, { r: nr, c: nc }];
-            visited.set(key, nextPath);
-            queue.push({ r: nr, c: nc, path: nextPath });
+            const ck = `${nr},${nc}`;
+            if (!bestPaths.has(ck)) bestPaths.set(ck, nextPath);
+            queue.push({ r: nr, c: nc, usedWall: nextUsed, path: nextPath });
           }
         }
-        return visited;
+        return bestPaths;
       }
 
       function findTargetCoords(board, player) {
+        const rs = state?.ruleset || 'classic';
+        if (rs === 'rush') {
+          const tid = state.sharedTargetId;
+          for (let r = 0; r < 7; r++) for (let c = 0; c < 7; c++) if (board[r][c].treasure === tid) return { r, c, isHome: false, treasureId: tid };
+          return null;
+        }
+        if (rs === 'coop') {
+          if (state.sharedTargetId) {
+            const tid = state.sharedTargetId;
+            for (let r = 0; r < 7; r++) for (let c = 0; c < 7; c++) if (board[r][c].treasure === tid) return { r, c, isHome: false, treasureId: tid };
+            return null;
+          }
+          return { r: player.startR, c: player.startC, isHome: true };
+        }
         if (player.cardIdx >= player.totalCards) return { r: player.startR, c: player.startC, isHome: true };
         const targetId = player.cards[player.cardIdx];
         for (let r = 0; r < 7; r++) {
@@ -1962,6 +2232,53 @@
         return !cp.isAI;
       }
 
+      function useSpell(spell, targetPlayerId = null) {
+        if (!state || !state.spellsEnabled || state.phase !== 'MOVE' || !isMyTurn()) return;
+        const cp = state.players[state.currentPlayer];
+        if (!cp.spells || !cp.spells[spell] || cp.spells[spell] <= 0) return;
+
+        document.getElementById('swap-picker').classList.add('hidden');
+        playSound('treasure');
+
+        if (state.isOnline) {
+          sendOnline({ type: 'use_spell', spell, targetPlayerId });
+          return;
+        }
+
+        if (spell === 'wall_pass') {
+          if (state.activeWallPass) return;
+          cp.spells.wall_pass--;
+          state.activeWallPass = true;
+          state.reachableMap = computeReachable(state.board, cp.r, cp.c, true);
+          const msg = `🧱 ${cp.name} 施展咗「穿牆術」！今步可以穿過一幅牆！`;
+          showToast(msg);
+          addLog(msg);
+          renderAll();
+        } else if (spell === 'double_shift') {
+          cp.spells.double_shift--;
+          state.phase = 'SHIFT';
+          state.activeWallPass = false;
+          state.reachableMap = new Map();
+          const msg = `🔄 ${cp.name} 施展咗「連推兩次」！可以再推一次迷宮！`;
+          showToast(msg);
+          addLog(msg);
+          renderAll();
+        } else if (spell === 'swap') {
+          const others = state.players.filter(p => p.id !== cp.id);
+          if (others.length === 0) return;
+          const target = others.find(p => p.id === targetPlayerId) || others[0];
+          cp.spells.swap--;
+          const tr0 = cp.r, tc0 = cp.c;
+          cp.r = target.r; cp.c = target.c;
+          target.r = tr0; target.c = tc0;
+          state.reachableMap = computeReachable(state.board, cp.r, cp.c, Boolean(state.activeWallPass));
+          const msg = `🌀 ${cp.name} 同 ${target.name} 互換咗位置！`;
+          showToast(msg);
+          addLog(msg);
+          renderAll();
+        }
+      }
+
       function rotateSpare(delta) {
         if (!state || state.phase !== 'SHIFT' || !isMyTurn()) return;
         playSound('rotate');
@@ -1978,7 +2295,7 @@
       function executePush(arrowId) {
         if (!state || (state.phase !== 'SHIFT' && state.phase !== 'ANIMATING')) return;
         if (arrowId === state.forbiddenArrowId) {
-          showToast('唔可以即刻推返上一手推出嘅位置！');
+          showToast(tr('forbiddenToast'));
           return;
         }
         if (state.isOnline) {
@@ -1996,13 +2313,14 @@
         state.players = sim.players;
         state.forbiddenArrowId = sim.forbiddenArrowId;
         state.aiHighlightArrow = null;
+        state.activeWallPass = false;
         hoverArrowId = null;
 
         playSound('slide');
-        addLog(`${cp.name}：${arrow.label}`);
+        addLog(`${cp.name}：${tr('arrowLabel', arrow.dir, arrow.index)}`);
 
         const movedPlayer = state.players[state.currentPlayer];
-        state.reachableMap = computeReachable(state.board, movedPlayer.r, movedPlayer.c);
+        state.reachableMap = computeReachable(state.board, movedPlayer.r, movedPlayer.c, false);
         state.phase = 'MOVE';
         pendingSlideArrowId = arrowId;
         renderAll('spare-pop');
@@ -2049,35 +2367,103 @@
       function finishOfflineMove() {
         const cp = state.players[state.currentPlayer];
         const landedTile = state.board[cp.r][cp.c];
+        const rs = state.ruleset || 'classic';
+        state.activeWallPass = false;
 
-        if (cp.cardIdx < cp.totalCards) {
-          const targetId = cp.cards[cp.cardIdx];
-          if (landedTile.treasure === targetId) {
-            const tInfo = TREASURE_MAP[targetId];
+        if (rs === 'rush') {
+          if (state.sharedTargetId && landedTile.treasure === state.sharedTargetId) {
+            const tInfo = TREASURE_MAP[state.sharedTargetId];
             cp.cardIdx++;
-            cp.currentTargetId = cp.cardIdx < cp.totalCards ? cp.cards[cp.cardIdx] : null;
+            state.sharedIdx = (state.sharedIdx + 1) % state.sharedDeck.length;
+            state.sharedTargetId = state.sharedDeck[state.sharedIdx];
+            state.players.forEach(p => { p.currentTargetId = state.sharedTargetId; });
+            if (cp.cardIdx >= state.rushGoal) {
+              state.phase = 'GAMEOVER';
+              state.winner = cp;
+              playSound('win');
+              if (window.LabyrinthArt) window.LabyrinthArt.burstCelebration(true);
+              const msg = `🏆 ${cp.name} 搶到第 ${state.rushGoal} 件寶物，贏得搶寶大亂鬥！`;
+              showToast(msg);
+              addLog(msg);
+              renderAll();
+              showVictoryModal();
+              return;
+            }
             playSound('treasure');
             if (window.LabyrinthArt) window.LabyrinthArt.burstCelebration(false);
-            const remaining = cp.totalCards - cp.cardIdx;
-            const msg = remaining > 0
-              ? `${cp.name} 收集到 ${tInfo.icon} ${tInfo.name}！（尚餘 ${remaining} 件）`
-              : `${cp.name} 搵齊所有寶物！快啲返去 ${cp.cornerName} 贏出！`;
+            const msg = `🌟 ${cp.name} 搶到 ${tInfo.icon} ${tName(tInfo.id)}！（${cp.cardIdx}/${state.rushGoal}）`;
             showToast(msg);
-            addLog(`✨ ${msg}`);
+            addLog(msg);
           }
-        } else if (cp.r === cp.startR && cp.c === cp.startC) {
-          state.phase = 'GAMEOVER';
-          state.winner = cp;
-          playSound('win');
-          if (window.LabyrinthArt) window.LabyrinthArt.burstCelebration(true);
-          addLog(`🏆 ${cp.name} 返到起點，贏得今局！`);
-          renderAll();
-          showVictoryModal();
-          return;
+        } else if (rs === 'coop') {
+          if (state.sharedTargetId && landedTile.treasure === state.sharedTargetId) {
+            const tInfo = TREASURE_MAP[state.sharedTargetId];
+            state.coopFound++;
+            cp.cardIdx++;
+            state.sharedTargetId = state.coopFound < state.coopGoal ? state.sharedDeck[state.coopFound] : null;
+            state.players.forEach(p => { p.currentTargetId = state.sharedTargetId; });
+            playSound('treasure');
+            if (window.LabyrinthArt) window.LabyrinthArt.burstCelebration(false);
+            const msg = state.coopFound >= state.coopGoal
+              ? `🎉 團隊搵齊全部 ${state.coopGoal} 件寶物！所有人快啲返城堡起點！`
+              : `🤝 ${cp.name} 幫團隊搵到 ${tInfo.icon} ${tName(tInfo.id)}！（${state.coopFound}/${state.coopGoal}）`;
+            showToast(msg);
+            addLog(msg);
+          }
+          if (state.coopFound >= state.coopGoal) {
+            const allHome = state.players.every(p => p.r === p.startR && p.c === p.startC);
+            if (allHome) {
+              state.phase = 'GAMEOVER';
+              state.coopOutcome = 'WIN';
+              state.winner = cp;
+              playSound('win');
+              if (window.LabyrinthArt) window.LabyrinthArt.burstCelebration(true);
+              addLog('🏆 全隊成功逃出迷宮！合作大勝利！');
+              renderAll();
+              showVictoryModal();
+              return;
+            }
+          }
+        } else {
+          if (cp.cardIdx < cp.totalCards) {
+            const targetId = cp.cards[cp.cardIdx];
+            if (landedTile.treasure === targetId) {
+              const tInfo = TREASURE_MAP[targetId];
+              cp.cardIdx++;
+              cp.currentTargetId = cp.cardIdx < cp.totalCards ? cp.cards[cp.cardIdx] : null;
+              playSound('treasure');
+              if (window.LabyrinthArt) window.LabyrinthArt.burstCelebration(false);
+              const remaining = cp.totalCards - cp.cardIdx;
+              const msg = remaining > 0
+                ? `${cp.name} 收集到 ${tInfo.icon} ${tName(targetId)}！（尚餘 ${remaining} 件）`
+                : `${cp.name} 搵齊所有寶物！快啲返去 ${cName(cp.id)} 贏出！`;
+              showToast(msg);
+              addLog(`✨ ${msg}`);
+            }
+          } else if (cp.r === cp.startR && cp.c === cp.startC) {
+            state.phase = 'GAMEOVER';
+            state.winner = cp;
+            playSound('win');
+            if (window.LabyrinthArt) window.LabyrinthArt.burstCelebration(true);
+            addLog(`🏆 ${cp.name} 返到起點，贏得今局！`);
+            renderAll();
+            showVictoryModal();
+            return;
+          }
         }
 
         state.currentPlayer = (state.currentPlayer + 1) % state.players.length;
-        if (state.currentPlayer === 0) state.turnCount++;
+        if (state.currentPlayer === 0) {
+          state.turnCount++;
+          if (rs === 'coop' && state.turnCount > state.maxRounds) {
+            state.phase = 'GAMEOVER';
+            state.coopOutcome = 'LOSE';
+            addLog('⏰ 回合數用完！團隊差少少就逃出迷宮！');
+            renderAll();
+            showVictoryModal();
+            return;
+          }
+        }
         state.phase = 'SHIFT';
         state.reachableMap = new Map();
         hideSecretCard = false;
@@ -2196,15 +2582,36 @@
         const canHumanMove = state.phase === 'MOVE' && myTurnNow;
 
         const viewer = getViewerPlayer();
+        const rs = state.ruleset || 'classic';
         let activeTargetId = null;
         let activeHomeCorner = null;
-        if (viewer && !viewer.isAI && !hideSecretCard) {
-          if (viewer.cardIdx < viewer.totalCards) {
-            activeTargetId = viewer.currentTargetId;
-          } else {
-            activeHomeCorner = viewer.id;
+        if (rs === 'rush') {
+          activeTargetId = state.sharedTargetId;
+        } else if (rs === 'coop') {
+          if (state.sharedTargetId) activeTargetId = state.sharedTargetId;
+          else if (viewer) activeHomeCorner = viewer.id;
+        } else if (viewer && !viewer.isAI && !hideSecretCard) {
+          if (viewer.cardIdx < viewer.totalCards) activeTargetId = viewer.currentTargetId;
+          else activeHomeCorner = viewer.id;
+        }
+
+        // Torchlight Fog of War lit-tile calculation
+        const useFog = Boolean(state.fogEnabled) && state.phase !== 'GAMEOVER';
+        const torchSources = [];
+        if (useFog) {
+          if (rs === 'coop') {
+            for (const p of state.players) torchSources.push({ r: p.r, c: p.c });
+          } else if (viewer) {
+            torchSources.push({ r: viewer.r, c: viewer.c });
           }
         }
+        const isTileLit = (r, c) => {
+          if (!useFog) return true;
+          for (const src of torchSources) {
+            if (Math.max(Math.abs(r - src.r), Math.abs(c - src.c)) <= 2) return true;
+          }
+          return false;
+        };
 
         const arrowMap = new Map(PUSH_ARROWS.map(a => [`${a.gridR},${a.gridC}`, a]));
         const hoverPathSet = new Set(hoverPath.map(pt => `${pt.r},${pt.c}`));
@@ -2220,12 +2627,14 @@
               const c = gc - 1;
               const tile = state.board[r][c];
               const key = `${r},${c}`;
+              const lit = isTileLit(r, c);
 
               const cell = document.createElement('div');
               cell.className = 'tile-cell';
+              if (useFog && !lit) cell.classList.add('fog-dark');
+              if (useFog && viewer && viewer.r === r && viewer.c === c) cell.classList.add('torch-center');
               cell.innerHTML = createTileSVG(tile);
 
-              // Smooth slide animation for the pushed row/col
               if (slideArrow) {
                 const inSlideLine =
                   ((slideArrow.dir === 'up' || slideArrow.dir === 'down') && c === slideArrow.index) ||
@@ -2240,8 +2649,8 @@
                 if (inShiftLine) cell.classList.add('shift-preview');
               }
 
-              if (activeTargetId && tile.treasure === activeTargetId) cell.classList.add('target-highlight');
-              else if (activeHomeCorner !== null && tile.startCorner === activeHomeCorner) cell.classList.add('target-highlight');
+              if (lit && activeTargetId && tile.treasure === activeTargetId) cell.classList.add('target-highlight');
+              else if (lit && activeHomeCorner !== null && tile.startCorner === activeHomeCorner) cell.classList.add('target-highlight');
 
               if (canHumanMove && state.reachableMap.has(key)) {
                 cell.classList.add('reachable');
@@ -2283,6 +2692,13 @@
                   pawnWrap.appendChild(tok);
                 }
                 cell.appendChild(pawnWrap);
+              }
+
+              if (useFog && !lit) {
+                const fog = document.createElement('div');
+                fog.className = 'fog-overlay';
+                fog.textContent = '✦';
+                cell.appendChild(fog);
               }
 
               cell.dataset.r = r;
@@ -2380,6 +2796,23 @@
         const cp = state.players[state.currentPlayer];
         const viewer = getViewerPlayer();
         const myTurnNow = isMyTurn();
+        const rs = state.ruleset || 'classic';
+
+        // Mode Status Banner (Rush / Co-op / Fog indicator)
+        const banner = document.getElementById('mode-status-banner');
+        if (rs === 'coop') {
+          const left = Math.max(0, state.maxRounds - state.turnCount + 1);
+          banner.innerHTML = `<span>${tr('coopBanner', state.coopFound, state.coopGoal, left)}</span><span>${state.fogEnabled ? '🔦' : ''} ${state.spellsEnabled ? '🪄' : ''}</span>`;
+          banner.classList.remove('hidden');
+        } else if (rs === 'rush') {
+          banner.innerHTML = `<span>${tr('rushBanner', state.rushGoal)}</span><span>${state.fogEnabled ? '🔦' : ''} ${state.spellsEnabled ? '🪄' : ''}</span>`;
+          banner.classList.remove('hidden');
+        } else if (state.fogEnabled || state.spellsEnabled) {
+          banner.innerHTML = `<span>${state.fogEnabled ? tr('modFog') : ''} ${state.spellsEnabled ? tr('modSpells') : ''}</span>`;
+          banner.classList.remove('hidden');
+        } else {
+          banner.classList.add('hidden');
+        }
 
         const phaseBadge = document.getElementById('phase-badge');
         const stripDot = document.getElementById('strip-pawn-dot');
@@ -2408,24 +2841,33 @@
 
         const cardOwner = viewer || cp;
         document.getElementById('card-player-dot').style.background = cardOwner.color;
-        document.getElementById('card-player-name').textContent = state.isOnline
-          ? tr('cardYourSecret', cardOwner.name)
-          : cardOwner.name + (cardOwner.isAI ? tr('cardAiSuffix') : '');
-        document.getElementById('card-progress-badge').textContent = tr('progressBadge', cardOwner.cardIdx, cardOwner.totalCards);
+        if (rs === 'rush') {
+          document.getElementById('card-player-name').textContent = tr('rushTargetTitle');
+          document.getElementById('card-progress-badge').textContent = tr('rushScore', cardOwner.cardIdx, state.rushGoal);
+        } else if (rs === 'coop') {
+          document.getElementById('card-player-name').textContent = tr('coopTargetTitle');
+          document.getElementById('card-progress-badge').textContent = `${state.coopFound} / ${state.coopGoal}`;
+        } else {
+          document.getElementById('card-player-name').textContent = state.isOnline
+            ? tr('cardYourSecret', cardOwner.name)
+            : cardOwner.name + (cardOwner.isAI ? tr('cardAiSuffix') : '');
+          document.getElementById('card-progress-badge').textContent = tr('progressBadge', cardOwner.cardIdx, cardOwner.totalCards);
+        }
 
         const iconEl = document.getElementById('target-icon');
         const nameEl = document.getElementById('target-name');
         const subEl = document.getElementById('target-sub');
         const btnSecret = document.getElementById('btn-toggle-secret');
 
-        if (!state.isOnline && config.mode === 'pass' && !cardOwner.isAI) {
+        if (rs === 'classic' && !state.isOnline && config.mode === 'pass' && !cardOwner.isAI) {
           btnSecret.classList.remove('hidden');
           btnSecret.textContent = hideSecretCard ? tr('btnShow') : tr('btnHide');
         } else {
           btnSecret.classList.add('hidden');
         }
 
-        const targetCardKey = `${cardOwner.id}:${cardOwner.cardIdx}:${hideSecretCard}`;
+        const activeTid = rs === 'classic' ? cardOwner.currentTargetId : state.sharedTargetId;
+        const targetCardKey = `${rs}:${cardOwner.id}:${activeTid}:${hideSecretCard}`;
         if (lastTargetCardKey && lastTargetCardKey !== targetCardKey) {
           const tb = document.querySelector('.target-box');
           if (tb) {
@@ -2436,7 +2878,19 @@
         }
         lastTargetCardKey = targetCardKey;
 
-        if (cardOwner.isAI) {
+        if (rs === 'rush' || rs === 'coop') {
+          if (activeTid) {
+            const t = TREASURE_MAP[activeTid];
+            const onSpare = state.spare.treasure === activeTid;
+            iconEl.innerHTML = window.LabyrinthArt ? window.LabyrinthArt.getTreasureSVG(activeTid) : t.icon;
+            nameEl.textContent = tName(activeTid);
+            subEl.textContent = onSpare ? tr('targetOnSpare') : tr('targetOnBoard');
+          } else {
+            iconEl.textContent = '🏰';
+            nameEl.textContent = tr('coopReturnAll');
+            subEl.textContent = tr('returnHomeSub');
+          }
+        } else if (cardOwner.isAI) {
           iconEl.textContent = '🔒';
           nameEl.textContent = tr('secretAiTitle');
           subEl.textContent = tr('secretAiSub', cardOwner.name);
@@ -2459,7 +2913,9 @@
         const instEl = document.getElementById('action-instruction');
         const btnStay = document.getElementById('btn-stay');
         if (state.phase === 'GAMEOVER') {
-          instEl.textContent = tr('instWin', state.winner.name);
+          instEl.textContent = state.coopOutcome === 'LOSE'
+            ? tr('coopLoseTitle')
+            : (state.coopOutcome === 'WIN' ? tr('coopWinTitle') : tr('instWin', state.winner?.name || ''));
           btnStay.classList.add('hidden');
         } else if (!myTurnNow) {
           instEl.textContent = cp.aiTakeover ? tr('instTakeover', cp.name) : tr('instWait', cp.name);
@@ -2475,6 +2931,28 @@
           btnStay.classList.add('hidden');
         }
 
+        // Magic Spells Bar
+        const spellsPanel = document.getElementById('spells-panel');
+        if (state.spellsEnabled && cardOwner && !cardOwner.isAI) {
+          spellsPanel.classList.remove('hidden');
+          const sp = cardOwner.spells || { wall_pass: 0, double_shift: 0, swap: 0 };
+          const canCast = state.phase === 'MOVE' && myTurnNow;
+          document.getElementById('cnt-spell-wall').textContent = `x${sp.wall_pass || 0}`;
+          document.getElementById('cnt-spell-double').textContent = `x${sp.double_shift || 0}`;
+          document.getElementById('cnt-spell-swap').textContent = `x${sp.swap || 0}`;
+
+          const bWall = document.getElementById('btn-spell-wall');
+          const bDouble = document.getElementById('btn-spell-double');
+          const bSwap = document.getElementById('btn-spell-swap');
+          bWall.disabled = !canCast || !sp.wall_pass || state.activeWallPass;
+          bWall.classList.toggle('spell-active', Boolean(state.activeWallPass));
+          bDouble.disabled = !canCast || !sp.double_shift;
+          bSwap.disabled = !canCast || !sp.swap || state.players.length < 2;
+          if (!canCast) document.getElementById('swap-picker').classList.add('hidden');
+        } else {
+          spellsPanel.classList.add('hidden');
+        }
+
         const listEl = document.getElementById('players-list');
         listEl.innerHTML = '';
         for (const p of state.players) {
@@ -2484,7 +2962,19 @@
           const row = document.createElement('div');
           row.className = 'player-row' + (isCur ? ' active' : '');
 
-          const statusText = p.cardIdx >= p.totalCards ? tr('statusHome') : tr('statusCards', p.cardIdx, p.totalCards);
+          let statusText;
+          if (rs === 'rush') {
+            statusText = tr('rushScore', p.cardIdx, state.rushGoal);
+          } else if (rs === 'coop') {
+            if (state.coopFound >= state.coopGoal) {
+              statusText = (p.r === p.startR && p.c === p.startC) ? tr('coopHomeOk') : tr('coopHomeWait');
+            } else {
+              statusText = `+${p.cardIdx}`;
+            }
+          } else {
+            statusText = p.cardIdx >= p.totalCards ? tr('statusHome') : tr('statusCards', p.cardIdx, p.totalCards);
+          }
+
           row.innerHTML = `
             <div class="player-left">
               <span class="dot" style="width:11px; height:11px; background:${p.color};"></span>
@@ -2526,15 +3016,25 @@
 
       function showVictoryModal() {
         const modal = document.getElementById('victory-modal');
-        document.getElementById('victory-title').textContent = tr('victoryTitle', state.winner.name);
-        document.getElementById('victory-desc').textContent = tr('victoryDesc', state.turnCount, state.winner.totalCards);
+        const rs = state.ruleset || 'classic';
+        if (rs === 'coop' && state.coopOutcome === 'WIN') {
+          document.getElementById('victory-title').textContent = tr('coopWinTitle');
+          document.getElementById('victory-desc').textContent = tr('coopWinDesc', state.turnCount, state.coopGoal);
+        } else if (rs === 'coop' && state.coopOutcome === 'LOSE') {
+          document.getElementById('victory-title').textContent = tr('coopLoseTitle');
+          document.getElementById('victory-desc').textContent = tr('coopLoseDesc', state.coopFound, state.coopGoal);
+        } else {
+          document.getElementById('victory-title').textContent = tr('victoryTitle', state.winner?.name || '');
+          document.getElementById('victory-desc').textContent = tr('victoryDesc', state.turnCount, rs === 'rush' ? state.rushGoal : (state.winner?.totalCards || 5));
+        }
+
         document.getElementById('victory-stats').innerHTML = state.players.map(p => `
           <div class="victory-row">
             <span style="display:flex; align-items:center; gap:6px;">
               <span class="dot" style="width:10px; height:10px; background:${p.color};"></span>
               ${p.name}
             </span>
-            <span style="font-family:ui-monospace,monospace;">${tr('statusCards', p.cardIdx, p.totalCards)}</span>
+            <span style="font-family:ui-monospace,monospace;">${rs === 'rush' ? tr('rushScore', p.cardIdx, state.rushGoal) : tr('statusCards', p.cardIdx, p.totalCards)}</span>
           </div>
         `).join('');
         const btnAgain = document.getElementById('btn-play-again');
@@ -2559,12 +3059,16 @@
         document.getElementById('online-setup-panel').classList.toggle('hidden', config.mode !== 'online');
         document.getElementById('offline-setup-panel').classList.toggle('hidden', config.mode === 'online');
 
+        document.querySelectorAll('.ruleset-opt').forEach(b => b.classList.toggle('selected', b.dataset.ruleset === config.ruleset));
+        document.getElementById('toggle-offline-spells').classList.toggle('selected', Boolean(config.spellsEnabled));
+        document.getElementById('toggle-offline-fog').classList.toggle('selected', Boolean(config.fogEnabled));
+
         document.querySelectorAll('.pcount-opt').forEach(b => b.classList.toggle('selected', Number(b.dataset.players) === config.playerCount));
         document.querySelectorAll('.diff-opt').forEach(b => b.classList.toggle('selected', b.dataset.diff === config.aiDiff));
         document.querySelectorAll('.cards-opt').forEach(b => b.classList.toggle('selected', b.dataset.cards === config.cardsMode));
 
         document.getElementById('ai-diff-row').classList.toggle('hidden', config.mode !== 'solo');
-        document.getElementById('privacy-row').classList.toggle('hidden', config.mode !== 'pass');
+        document.getElementById('privacy-row').classList.toggle('hidden', config.mode !== 'pass' || config.ruleset !== 'classic');
         document.getElementById('file-proto-warning').classList.toggle('hidden', !isFileProto);
 
         const lastCode = getLastRoomCode();
@@ -2580,6 +3084,9 @@
       document.getElementById('mode-online').addEventListener('click', () => { config.mode = 'online'; syncSetupUI(); });
       document.getElementById('mode-solo').addEventListener('click', () => { config.mode = 'solo'; syncSetupUI(); });
       document.getElementById('mode-pass').addEventListener('click', () => { config.mode = 'pass'; syncSetupUI(); });
+      document.querySelectorAll('.ruleset-opt').forEach(b => b.addEventListener('click', () => { config.ruleset = b.dataset.ruleset; syncSetupUI(); }));
+      document.getElementById('toggle-offline-spells').addEventListener('click', () => { config.spellsEnabled = !config.spellsEnabled; syncSetupUI(); });
+      document.getElementById('toggle-offline-fog').addEventListener('click', () => { config.fogEnabled = !config.fogEnabled; syncSetupUI(); });
       document.querySelectorAll('.pcount-opt').forEach(b => b.addEventListener('click', () => { config.playerCount = Number(b.dataset.players); syncSetupUI(); }));
       document.querySelectorAll('.diff-opt').forEach(b => b.addEventListener('click', () => { config.aiDiff = b.dataset.diff; syncSetupUI(); }));
       document.querySelectorAll('.cards-opt').forEach(b => b.addEventListener('click', () => { config.cardsMode = b.dataset.cards; syncSetupUI(); }));
@@ -2610,11 +3117,47 @@
       });
       document.getElementById('btn-lobby-add-ai').addEventListener('click', () => sendOnline({ type: 'add_ai' }));
       document.getElementById('btn-lobby-rem-ai').addEventListener('click', () => sendOnline({ type: 'remove_ai' }));
+      document.getElementById('lobby-rs-classic').addEventListener('click', () => sendOnline({ type: 'set_config', ruleset: 'classic' }));
+      document.getElementById('lobby-rs-rush').addEventListener('click', () => sendOnline({ type: 'set_config', ruleset: 'rush' }));
+      document.getElementById('lobby-rs-coop').addEventListener('click', () => sendOnline({ type: 'set_config', ruleset: 'coop' }));
+      document.getElementById('lobby-mod-spells').addEventListener('click', () => {
+        const cur = Boolean(lastLobbyRoom?.config?.spellsEnabled);
+        sendOnline({ type: 'set_config', spellsEnabled: !cur });
+      });
+      document.getElementById('lobby-mod-fog').addEventListener('click', () => {
+        const cur = Boolean(lastLobbyRoom?.config?.fogEnabled);
+        sendOnline({ type: 'set_config', fogEnabled: !cur });
+      });
       document.getElementById('lobby-cards-quick').addEventListener('click', () => sendOnline({ type: 'set_config', cardsMode: 'quick' }));
       document.getElementById('lobby-cards-std').addEventListener('click', () => sendOnline({ type: 'set_config', cardsMode: 'standard' }));
       document.getElementById('lobby-diff-easy').addEventListener('click', () => sendOnline({ type: 'set_config', aiDiff: 'easy' }));
       document.getElementById('lobby-diff-smart').addEventListener('click', () => sendOnline({ type: 'set_config', aiDiff: 'smart' }));
       document.getElementById('btn-lobby-start').addEventListener('click', () => sendOnline({ type: 'start_game' }));
+
+      // Magic Spell buttons
+      document.getElementById('btn-spell-wall').addEventListener('click', () => useSpell('wall_pass'));
+      document.getElementById('btn-spell-double').addEventListener('click', () => useSpell('double_shift'));
+      document.getElementById('btn-spell-swap').addEventListener('click', () => {
+        if (!state || state.phase !== 'MOVE' || !isMyTurn()) return;
+        const cp = state.players[state.currentPlayer];
+        const others = state.players.filter(p => p.id !== cp.id);
+        if (others.length === 1) {
+          useSpell('swap', others[0].id);
+          return;
+        }
+        const picker = document.getElementById('swap-picker');
+        picker.innerHTML = `<span style="color:var(--muted);">${tr('spellSwapPick')}</span>`;
+        for (const op of others) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn';
+          b.style.padding = '3px 8px';
+          b.innerHTML = `<span class="dot" style="width:9px;height:9px;background:${op.color};"></span>${op.name}`;
+          b.addEventListener('click', () => useSpell('swap', op.id));
+          picker.appendChild(b);
+        }
+        picker.classList.remove('hidden');
+      });
 
       // Header / modals
       document.getElementById('btn-new-game').addEventListener('click', () => {
@@ -2659,6 +3202,29 @@
         setT('#btn-rot-left', 'btnRotLeft');
         setT('#btn-rot-right', 'btnRotRight');
         setT('#btn-copy-invite-small', 'btnCopySmall');
+        setT('#spells-title', 'spellsTitle');
+        setT('#lbl-spell-wall', 'spellWall');
+        setT('#lbl-spell-double', 'spellDouble');
+        setT('#lbl-spell-swap', 'spellSwap');
+        setT('#lbl-offline-ruleset', 'lblRuleset');
+        setT('#lbl-offline-mods', 'lblModifiers');
+        setT('#lbl-lobby-ruleset', 'lblRuleset');
+        setT('#lbl-lobby-mods', 'lblModifiers');
+        setT('[data-ruleset="classic"] .opt-title', 'rsClassic');
+        setT('[data-ruleset="classic"] .opt-desc', 'rsClassicDesc');
+        setT('[data-ruleset="rush"] .opt-title', 'rsRush');
+        setT('[data-ruleset="rush"] .opt-desc', 'rsRushDesc');
+        setT('[data-ruleset="coop"] .opt-title', 'rsCoop');
+        setT('[data-ruleset="coop"] .opt-desc', 'rsCoopDesc');
+        setT('#toggle-offline-spells .opt-title', 'modSpells');
+        setT('#toggle-offline-spells .opt-desc', 'modSpellsDesc');
+        setT('#toggle-offline-fog .opt-title', 'modFog');
+        setT('#toggle-offline-fog .opt-desc', 'modFogDesc');
+        setT('#lobby-rs-classic', 'rsClassic');
+        setT('#lobby-rs-rush', 'rsRush');
+        setT('#lobby-rs-coop', 'rsCoop');
+        setT('#lobby-mod-spells', 'modSpells');
+        setT('#lobby-mod-fog', 'modFog');
         setT('#btn-copy-invite', 'btnCopyInvite');
         setT('#btn-leave-lobby', 'btnLeaveLobby');
         setT('#btn-lobby-add-ai', 'btnAddAi');
