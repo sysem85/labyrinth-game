@@ -63,7 +63,8 @@ export class LabyrinthRoom extends DurableObject {
           aiDiff: "smart",
           cardsMode: "quick",
           spellsEnabled: false,
-          fogEnabled: false
+          fogEnabled: false,
+          is3D: false
         },
         players: [],
         board: null,
@@ -80,6 +81,7 @@ export class LabyrinthRoom extends DurableObject {
         coopOutcome: null, // 'WIN' | 'LOSE' | null
         rushGoal: 5,
         activeWallPass: false,
+        activeFly: false,
         logs: [],
         winnerId: null,
         pendingAiTarget: null,
@@ -106,7 +108,8 @@ export class LabyrinthRoom extends DurableObject {
   getModeContext() {
     return {
       ruleset: this.room.config.ruleset || "classic",
-      sharedTargetId: this.getSharedTargetId()
+      sharedTargetId: this.getSharedTargetId(),
+      is3D: Boolean(this.room.config.is3D)
     };
   }
 
@@ -152,7 +155,11 @@ export class LabyrinthRoom extends DurableObject {
     if (r.status === "PLAYING" && r.phase === "MOVE" && r.board) {
       const cp = r.players[r.currentPlayer];
       if (cp && cp.id === viewerId) {
-        const reach = computeReachable(r.board, cp.r, cp.c, Boolean(r.activeWallPass));
+        const reach = computeReachable(r.board, cp.r, cp.c, {
+          allowWallPass: Boolean(r.activeWallPass),
+          is3D: Boolean(r.config.is3D),
+          allowFly: Boolean(r.activeFly)
+        });
         for (const [k, path] of reach.entries()) {
           reachableObj[k] = path;
         }
@@ -186,7 +193,7 @@ export class LabyrinthRoom extends DurableObject {
         c: p.c,
         cardIdx: p.cardIdx,
         totalCards: p.totalCards,
-        spells: p.spells || { wall_pass: 0, double_shift: 0, swap: 0 },
+        spells: p.spells || { wall_pass: 0, double_shift: 0, swap: 0, fly: 0 },
         currentTargetId
       };
     });
@@ -217,6 +224,7 @@ export class LabyrinthRoom extends DurableObject {
         coopOutcome: r.coopOutcome,
         rushGoal: r.rushGoal,
         activeWallPass: Boolean(r.activeWallPass),
+        activeFly: Boolean(r.activeFly),
         logs: r.logs,
         winnerId: r.winnerId,
         reachable: reachableObj,
@@ -434,6 +442,9 @@ export class LabyrinthRoom extends DurableObject {
         if (typeof msg.fogEnabled === "boolean") {
           this.room.config.fogEnabled = msg.fogEnabled;
         }
+        if (typeof msg.is3D === "boolean") {
+          this.room.config.is3D = msg.is3D;
+        }
         this.saveState();
         this.broadcast();
         return;
@@ -463,7 +474,7 @@ export class LabyrinthRoom extends DurableObject {
           cards: [],
           cardIdx: 0,
           totalCards: 0,
-          spells: { wall_pass: 1, double_shift: 1, swap: 1 }
+          spells: { wall_pass: 1, double_shift: 1, swap: 1, fly: 2 }
         });
         this.room.players.sort((a, b) => a.id - b.id);
         this.addLog(`🤖 房主加入了電腦 AI`);
@@ -503,6 +514,7 @@ export class LabyrinthRoom extends DurableObject {
       this.room.winnerId = null;
       this.room.coopOutcome = null;
       this.room.activeWallPass = false;
+      this.room.activeFly = false;
       this.room.lastMovePath = null;
       this.room.lastPushArrow = null;
       this.room.pendingAiTarget = null;
@@ -541,10 +553,22 @@ export class LabyrinthRoom extends DurableObject {
         return;
       }
 
-      // Magic Spells during MOVE phase
-      if (msg.type === "use_spell" && this.room.phase === "MOVE" && this.room.config.spellsEnabled) {
+      // Magic Spells & 3D Wing Rune during MOVE phase
+      if (msg.type === "use_spell" && this.room.phase === "MOVE") {
         const spell = msg.spell;
-        if (!cp.spells || !cp.spells[spell] || cp.spells[spell] <= 0) return;
+        const allowed = spell === "fly" ? Boolean(this.room.config.is3D) : Boolean(this.room.config.spellsEnabled);
+        if (!allowed || !cp.spells || !cp.spells[spell] || cp.spells[spell] <= 0) return;
+
+        if (spell === "fly") {
+          if (this.room.activeFly) return;
+          cp.spells.fly--;
+          this.room.activeFly = true;
+          const note = `🪽 ${cp.name} 施展咗「飛翔符咒」！今步可以任意飛躍 1F ↔ 3F 高塔！`;
+          this.addLog(note);
+          this.saveState();
+          this.broadcast(note);
+          return;
+        }
 
         if (spell === "wall_pass") {
           if (this.room.activeWallPass) return;
@@ -561,6 +585,7 @@ export class LabyrinthRoom extends DurableObject {
           cp.spells.double_shift--;
           this.room.phase = "SHIFT";
           this.room.activeWallPass = false;
+          this.room.activeFly = false;
           const note = `🔄 ${cp.name} 施展咗「連推兩次」！可以再推一次迷宮！`;
           this.addLog(note);
           this.saveState();
@@ -589,7 +614,11 @@ export class LabyrinthRoom extends DurableObject {
 
       if (msg.type === "move" && this.room.phase === "MOVE") {
         const { r, c } = msg;
-        const reach = computeReachable(this.room.board, cp.r, cp.c, Boolean(this.room.activeWallPass));
+        const reach = computeReachable(this.room.board, cp.r, cp.c, {
+          allowWallPass: Boolean(this.room.activeWallPass),
+          is3D: Boolean(this.room.config.is3D),
+          allowFly: Boolean(this.room.activeFly)
+        });
         const path = reach.get(`${r},${c}`);
         if (!path) return;
 
@@ -617,6 +646,7 @@ export class LabyrinthRoom extends DurableObject {
     this.room.sharedDeck = deck;
     this.room.sharedIdx = 0;
     this.room.activeWallPass = false;
+    this.room.activeFly = false;
 
     this.room.players.forEach((p, idx) => {
       const preset = PLAYER_PRESETS[p.id];
@@ -625,9 +655,12 @@ export class LabyrinthRoom extends DurableObject {
       p.r = preset.corner.r;
       p.c = preset.corner.c;
       p.cardIdx = 0;
-      p.spells = this.room.config.spellsEnabled
-        ? { wall_pass: 1, double_shift: 1, swap: 1 }
-        : { wall_pass: 0, double_shift: 0, swap: 0 };
+      p.spells = {
+        wall_pass: this.room.config.spellsEnabled ? 1 : 0,
+        double_shift: this.room.config.spellsEnabled ? 1 : 0,
+        swap: this.room.config.spellsEnabled ? 1 : 0,
+        fly: this.room.config.is3D ? 2 : 0
+      };
 
       if (ruleset === "classic") {
         p.cards = deck.slice(idx * cardsPerPlayer, (idx + 1) * cardsPerPlayer);
@@ -653,12 +686,13 @@ export class LabyrinthRoom extends DurableObject {
     this.room.lastMovePath = null;
     this.room.lastPushArrow = null;
 
+    const prefix3D = this.room.config.is3D ? "🗼 3D 立體高塔 · " : "";
     if (ruleset === "rush") {
-      this.room.logs = [`🌟 搶寶大亂鬥開局！最快搶到 ${this.room.rushGoal} 件寶物勝出！`];
+      this.room.logs = [`${prefix3D}🌟 搶寶大亂鬥開局！最快搶到 ${this.room.rushGoal} 件寶物勝出！`];
     } else if (ruleset === "coop") {
-      this.room.logs = [`🤝 合作逃出迷宮！限時 ${this.room.maxRounds} 回合內一齊搵齊 ${this.room.coopGoal} 件寶物再全隊返城堡！`];
+      this.room.logs = [`${prefix3D}🤝 合作逃出迷宮！限時 ${this.room.maxRounds} 回合內一齊搵齊 ${this.room.coopGoal} 件寶物再全隊返城堡！`];
     } else {
-      this.room.logs = [`開局！每人需收集 ${cardsPerPlayer} 件寶物再返起點。`];
+      this.room.logs = [`${prefix3D}開局！每人需收集 ${cardsPerPlayer} 件寶物再返起點。`];
     }
   }
 
@@ -672,6 +706,7 @@ export class LabyrinthRoom extends DurableObject {
     this.room.forbiddenArrowId = sim.forbiddenArrowId;
     this.room.phase = "MOVE";
     this.room.activeWallPass = false;
+    this.room.activeFly = false;
     this.room.lastPushArrow = arrowId;
     this.room.lastMovePath = null;
 
@@ -686,6 +721,7 @@ export class LabyrinthRoom extends DurableObject {
     this.room.lastMovePath = path;
     this.room.pendingAiTarget = null;
     this.room.activeWallPass = false;
+    this.room.activeFly = false;
 
     let toast = null;
     const landedTile = this.room.board[cp.r][cp.c];
@@ -844,7 +880,7 @@ export class LabyrinthRoom extends DurableObject {
     }
 
     if (this.room.phase === "MOVE") {
-      const reach = computeReachable(this.room.board, cp.r, cp.c, false);
+      const reach = computeReachable(this.room.board, cp.r, cp.c, { is3D: Boolean(this.room.config.is3D) });
       let target = this.room.pendingAiTarget;
       if (!target || !reach.has(`${target.r},${target.c}`)) {
         target = chooseBestReachableCell(this.room.board, cp, diff, modeCtx);

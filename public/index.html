@@ -999,6 +999,69 @@
     .tile-cell.torch-center {
       box-shadow: inset 0 0 18px rgba(251, 191, 36, 0.55);
     }
+
+    /* 3D Labyrinth Towers & Perspective */
+    .board-stage-3d {
+      width: 100%;
+      max-width: 600px;
+      perspective: 1100px;
+    }
+
+    .board-frame {
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .board-frame.mode-3d.tilt-on {
+      transform: rotateX(17deg);
+      transform-origin: center 60%;
+      padding-top: 18px;
+      padding-bottom: 18px;
+      box-shadow:
+        0 26px 46px -10px rgba(0, 0, 0, 0.68),
+        0 8px 0 #151926,
+        inset 0 1px 0 rgba(255, 232, 194, 0.18);
+    }
+
+    .board-frame.mode-3d .board-9x9 {
+      gap: 6px;
+    }
+
+    .tile-cell.tower-h0 {
+      transform: translateY(0px);
+      z-index: 1;
+    }
+
+    .tile-cell.tower-h1 {
+      transform: translateY(-5px);
+      box-shadow: 0 5px 0 #273549, 0 8px 12px rgba(0, 0, 0, 0.48);
+      z-index: 2;
+    }
+
+    .tile-cell.tower-h2 {
+      transform: translateY(-11px);
+      box-shadow: 0 3px 0 #92400e, 0 11px 0 #1e293b, 0 16px 18px rgba(0, 0, 0, 0.62);
+      outline: 1.5px solid rgba(251, 191, 36, 0.65);
+      z-index: 3;
+    }
+
+    .floor-badge {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      padding: 1px 4px;
+      border-radius: 5px;
+      font-size: 9px;
+      font-weight: 800;
+      line-height: 1.1;
+      z-index: 12;
+      pointer-events: none;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+    }
+
+    .floor-badge.fb-0 { background: #166534; color: #dcfce7; }
+    .floor-badge.fb-1 { background: #0369a1; color: #e0f2fe; }
+    .floor-badge.fb-2 { background: #b45309; color: #fef08a; }
   </style>
 </head>
 <body>
@@ -1057,8 +1120,10 @@
         <span id="strip-phase-hint" style="color:var(--muted); font-size:12px;">準備中</span>
       </div>
 
-      <div class="board-frame">
-        <div id="board-9x9" class="board-9x9" role="grid" aria-label="變幻迷宮 7×7 棋盤"></div>
+      <div class="board-stage-3d">
+        <div id="board-frame" class="board-frame">
+          <div id="board-9x9" class="board-9x9" role="grid" aria-label="變幻迷宮 7×7 棋盤"></div>
+        </div>
       </div>
 
       <div class="board-legend">
@@ -1100,10 +1165,14 @@
           <button id="btn-stay" type="button" class="btn hidden">留喺原位</button>
         </div>
 
-        <!-- Magic Spells Bar -->
+        <!-- Magic Spells & 3D Wing Rune Bar -->
         <div id="spells-panel" class="spells-panel hidden">
           <div id="spells-title" class="spells-title">🪄 魔法道具（移動階段可用）</div>
           <div class="spells-grid">
+            <button id="btn-spell-fly" type="button" class="spell-btn hidden" style="border-color:rgba(56,189,248,0.7); background:rgba(14,165,233,0.22);">
+              <span id="lbl-spell-fly">🪽 飛翔符咒</span>
+              <span id="cnt-spell-fly" style="opacity:0.85;">x2</span>
+            </button>
             <button id="btn-spell-wall" type="button" class="spell-btn">
               <span id="lbl-spell-wall">🧱 穿牆術</span>
               <span id="cnt-spell-wall" style="opacity:0.8;">x1</span>
@@ -1242,7 +1311,11 @@
 
         <div class="field">
           <span id="lbl-offline-mods" class="field-label">特色加料模式（可同時開關）</span>
-          <div class="opt-grid-2">
+          <div class="opt-grid-3">
+            <button id="toggle-offline-3d" type="button" class="opt-btn">
+              <div class="opt-title">🗼 3D 立體高塔</div>
+              <div class="opt-desc">高低塔（升/降1層）</div>
+            </button>
             <button id="toggle-offline-spells" type="button" class="opt-btn">
               <div class="opt-title">🪄 魔法道具</div>
               <div class="opt-desc">穿牆／連推／換位</div>
@@ -1335,7 +1408,8 @@
 
         <div class="field">
           <span id="lbl-lobby-mods" class="field-label">特色加料模式</span>
-          <div class="opt-grid-2">
+          <div class="opt-grid-3">
+            <button id="lobby-mod-3d" type="button" class="opt-btn">🗼 3D 高塔</button>
             <button id="lobby-mod-spells" type="button" class="opt-btn">🪄 魔法道具</button>
             <button id="lobby-mod-fog" type="button" class="opt-btn">🔦 黑暗火把</button>
           </div>
@@ -1586,6 +1660,7 @@
       const config = {
         mode: isFileProto ? 'solo' : 'online', // 'online' | 'solo' | 'pass'
         ruleset: 'classic', // 'classic' | 'rush' | 'coop'
+        is3D: false,
         spellsEnabled: false,
         fogEnabled: false,
         playerCount: 2,
@@ -1593,6 +1668,7 @@
         cardsMode: 'quick',
         privacyScreen: true
       };
+      let tilt3D = true;
 
       // Unified renderable game state
       let state = null;
@@ -1858,6 +1934,7 @@
         state = {
           isOnline: true,
           ruleset: room.config?.ruleset || 'classic',
+          is3D: Boolean(room.config?.is3D),
           spellsEnabled: Boolean(room.config?.spellsEnabled),
           fogEnabled: Boolean(room.config?.fogEnabled),
           board: room.board,
@@ -1875,6 +1952,7 @@
           coopOutcome: room.coopOutcome || null,
           rushGoal: room.rushGoal || 5,
           activeWallPass: Boolean(room.activeWallPass),
+          activeFly: Boolean(room.activeFly),
           logs: room.logs || [],
           winner: room.winnerId !== null ? room.players.find(p => p.id === room.winnerId) : null,
           aiHighlightArrow: room.lastPushArrow,
@@ -1941,6 +2019,7 @@
           document.getElementById('lobby-rs-classic').classList.toggle('selected', rs === 'classic');
           document.getElementById('lobby-rs-rush').classList.toggle('selected', rs === 'rush');
           document.getElementById('lobby-rs-coop').classList.toggle('selected', rs === 'coop');
+          document.getElementById('lobby-mod-3d').classList.toggle('selected', Boolean(room.config.is3D));
           document.getElementById('lobby-mod-spells').classList.toggle('selected', Boolean(room.config.spellsEnabled));
           document.getElementById('lobby-mod-fog').classList.toggle('selected', Boolean(room.config.fogEnabled));
 
@@ -2008,10 +2087,15 @@
 
         const board = Array.from({ length: 7 }, () => Array(7).fill(null));
         for (const ft of FIXED_TILES) {
+          let h = 0;
+          if (ft.startCorner === undefined) {
+            h = (ft.r === 2 || ft.r === 4) && (ft.c === 2 || ft.c === 4) ? 2 : 1;
+          }
           board[ft.r][ft.c] = {
             type: ft.type,
             rot: ft.rot,
             fixed: true,
+            h,
             treasure: ft.treasure || null,
             startCorner: ft.startCorner !== undefined ? ft.startCorner : null
           };
@@ -2024,8 +2108,10 @@
           if (!t.fixed) movablePool.push({ type: t.tileType, fixed: false, treasure: t.id });
         }
 
-        const shuffledMovable = shuffle(movablePool).map(tile => ({
+        const heights = shuffle([...Array(12).fill(0), ...Array(14).fill(1), ...Array(8).fill(2)]);
+        const shuffledMovable = shuffle(movablePool).map((tile, i) => ({
           ...tile,
+          h: heights[i] ?? 1,
           rot: Math.floor(Math.random() * 4),
           startCorner: null
         }));
@@ -2067,20 +2153,27 @@
             cards: hand,
             cardIdx: 0,
             totalCards: ruleset === 'classic' ? hand.length : (ruleset === 'rush' ? rushGoal : coopGoal),
-            spells: config.spellsEnabled ? { wall_pass: 1, double_shift: 1, swap: 1 } : { wall_pass: 0, double_shift: 0, swap: 0 },
+            spells: {
+              wall_pass: config.spellsEnabled ? 1 : 0,
+              double_shift: config.spellsEnabled ? 1 : 0,
+              swap: config.spellsEnabled ? 1 : 0,
+              fly: config.is3D ? 2 : 0
+            },
             currentTargetId: ruleset === 'classic' ? hand[0] : deck[0]
           });
         }
 
+        const p3d = config.is3D ? '🗼 3D 立體高塔 · ' : '';
         const startLog = ruleset === 'rush'
-          ? `🌟 搶寶大亂鬥開局！最快搶到 ${rushGoal} 件寶物勝出！`
+          ? `${p3d}🌟 搶寶大亂鬥開局！最快搶到 ${rushGoal} 件寶物勝出！`
           : ruleset === 'coop'
-            ? `🤝 親子合作逃出迷宮！限時 ${maxRounds} 回合內搵齊 ${coopGoal} 件寶物再全隊返城堡！`
-            : `開局！每人需收集 ${cardsPerPlayer} 件寶物再返起點。`;
+            ? `${p3d}🤝 親子合作逃出迷宮！限時 ${maxRounds} 回合內搵齊 ${coopGoal} 件寶物再全隊返城堡！`
+            : `${p3d}開局！每人需收集 ${cardsPerPlayer} 件寶物再返起點。`;
 
         state = {
           isOnline: false,
           ruleset,
+          is3D: Boolean(config.is3D),
           spellsEnabled: Boolean(config.spellsEnabled),
           fogEnabled: Boolean(config.fogEnabled),
           board,
@@ -2100,6 +2193,7 @@
           coopOutcome: null,
           rushGoal,
           activeWallPass: false,
+          activeFly: false,
           logs: [startLog],
           winner: null,
           aiHighlightArrow: null
@@ -2153,7 +2247,13 @@
         return { board: newBoard, spare: pushedOut, players: newPlayers, forbiddenArrowId: arrow.opposite };
       }
 
-      function computeReachable(board, startR, startC, allowWallPass = false) {
+      function computeReachable(board, startR, startC, allowWallPass = false, allowFly = false) {
+        const is3D = Boolean(state?.is3D);
+        const canStepHeight = (r1, c1, r2, c2) => {
+          if (!is3D || allowFly) return true;
+          return Math.abs((board[r1][c1].h || 0) - (board[r2][c2].h || 0)) <= 1;
+        };
+
         if (!allowWallPass) {
           const visited = new Map();
           const queue = [{ r: startR, c: startC, path: [{ r: startR, c: startC }] }];
@@ -2171,6 +2271,7 @@
               if (visited.has(key)) continue;
               const nextOpen = getOpenings(board[nr][nc].type, board[nr][nc].rot);
               if (!nextOpen[(d + 2) % 4]) continue;
+              if (!canStepHeight(cur.r, cur.c, nr, nc)) continue;
               const nextPath = [...cur.path, { r: nr, c: nc }];
               visited.set(key, nextPath);
               queue.push({ r: nr, c: nc, path: nextPath });
@@ -2179,7 +2280,6 @@
           return visited;
         }
 
-        // BFS with 1 wall-pass charge
         const bestPaths = new Map();
         const seen = new Set([`${startR},${startC},0`]);
         const queue = [{ r: startR, c: startC, usedWall: 0, path: [{ r: startR, c: startC }] }];
@@ -2192,6 +2292,7 @@
             const nr = cur.r + DIRS[d].dr;
             const nc = cur.c + DIRS[d].dc;
             if (nr < 0 || nr >= 7 || nc < 0 || nc >= 7) continue;
+            if (!canStepHeight(cur.r, cur.c, nr, nc)) continue;
             const nextOpen = getOpenings(board[nr][nc].type, board[nr][nc].rot);
             const isOpen = curOpen[d] && nextOpen[(d + 2) % 4];
             const nextUsed = isOpen ? cur.usedWall : cur.usedWall + 1;
@@ -2245,7 +2346,9 @@
       }
 
       function useSpell(spell, targetPlayerId = null) {
-        if (!state || !state.spellsEnabled || state.phase !== 'MOVE' || !isMyTurn()) return;
+        if (!state || state.phase !== 'MOVE' || !isMyTurn()) return;
+        const allowed = spell === 'fly' ? Boolean(state.is3D) : Boolean(state.spellsEnabled);
+        if (!allowed) return;
         const cp = state.players[state.currentPlayer];
         if (!cp.spells || !cp.spells[spell] || cp.spells[spell] <= 0) return;
 
@@ -2257,11 +2360,20 @@
           return;
         }
 
-        if (spell === 'wall_pass') {
+        if (spell === 'fly') {
+          if (state.activeFly) return;
+          cp.spells.fly--;
+          state.activeFly = true;
+          state.reachableMap = computeReachable(state.board, cp.r, cp.c, Boolean(state.activeWallPass), true);
+          const msg = `🪽 ${cp.name} 施展咗「飛翔符咒」！今步可以任意飛躍 1F ↔ 3F 高塔！`;
+          showToast(msg);
+          addLog(msg);
+          renderAll();
+        } else if (spell === 'wall_pass') {
           if (state.activeWallPass) return;
           cp.spells.wall_pass--;
           state.activeWallPass = true;
-          state.reachableMap = computeReachable(state.board, cp.r, cp.c, true);
+          state.reachableMap = computeReachable(state.board, cp.r, cp.c, true, Boolean(state.activeFly));
           const msg = `🧱 ${cp.name} 施展咗「穿牆術」！今步可以穿過一幅牆！`;
           showToast(msg);
           addLog(msg);
@@ -2270,6 +2382,7 @@
           cp.spells.double_shift--;
           state.phase = 'SHIFT';
           state.activeWallPass = false;
+          state.activeFly = false;
           state.reachableMap = new Map();
           const msg = `🔄 ${cp.name} 施展咗「連推兩次」！可以再推一次迷宮！`;
           showToast(msg);
@@ -2283,7 +2396,7 @@
           const tr0 = cp.r, tc0 = cp.c;
           cp.r = target.r; cp.c = target.c;
           target.r = tr0; target.c = tc0;
-          state.reachableMap = computeReachable(state.board, cp.r, cp.c, Boolean(state.activeWallPass));
+          state.reachableMap = computeReachable(state.board, cp.r, cp.c, Boolean(state.activeWallPass), Boolean(state.activeFly));
           const msg = `🌀 ${cp.name} 同 ${target.name} 互換咗位置！`;
           showToast(msg);
           addLog(msg);
@@ -2586,6 +2699,12 @@
       }
 
       function renderBoard() {
+        const frameEl = document.getElementById('board-frame');
+        if (frameEl) {
+          frameEl.classList.toggle('mode-3d', Boolean(state.is3D));
+          frameEl.classList.toggle('tilt-on', Boolean(state.is3D && tilt3D));
+        }
+
         const gridEl = document.getElementById('board-9x9');
         gridEl.innerHTML = '';
 
@@ -2643,9 +2762,21 @@
 
               const cell = document.createElement('div');
               cell.className = 'tile-cell';
+              if (state.is3D) {
+                const h = tile.h || 0;
+                cell.classList.add(`tower-h${h}`);
+              }
               if (useFog && !lit) cell.classList.add('fog-dark');
               if (useFog && viewer && viewer.r === r && viewer.c === c) cell.classList.add('torch-center');
               cell.innerHTML = createTileSVG(tile);
+
+              if (state.is3D && lit) {
+                const h = tile.h || 0;
+                const fb = document.createElement('div');
+                fb.className = `floor-badge fb-${h}`;
+                fb.textContent = `${h + 1}F`;
+                cell.appendChild(fb);
+              }
 
               if (slideArrow) {
                 const inSlideLine =
@@ -2783,6 +2914,14 @@
         const box = document.getElementById('spare-tile-preview');
         box.innerHTML = createTileSVG(state.spare);
 
+        if (state.is3D) {
+          const h = state.spare.h || 0;
+          const fb = document.createElement('div');
+          fb.className = `floor-badge fb-${h}`;
+          fb.textContent = `${h + 1}F`;
+          box.appendChild(fb);
+        }
+
         const tag = document.getElementById('spare-treasure-tag');
         if (state.spare.treasure) {
           const t = TREASURE_MAP[state.spare.treasure];
@@ -2810,20 +2949,32 @@
         const myTurnNow = isMyTurn();
         const rs = state.ruleset || 'classic';
 
-        // Mode Status Banner (Rush / Co-op / Fog indicator)
+        // Mode Status Banner (Rush / Co-op / 3D / Fog / Spells)
         const banner = document.getElementById('mode-status-banner');
+        const tiltHtml = state.is3D
+          ? `<button id="btn-toggle-tilt" type="button" class="btn" style="padding:3px 9px; font-size:11px;">${tilt3D ? tr('tilt2D') : tr('tilt3D')}</button>`
+          : '';
         if (rs === 'coop') {
           const left = Math.max(0, state.maxRounds - state.turnCount + 1);
-          banner.innerHTML = `<span>${tr('coopBanner', state.coopFound, state.coopGoal, left)}</span><span>${state.fogEnabled ? '🔦' : ''} ${state.spellsEnabled ? '🪄' : ''}</span>`;
+          banner.innerHTML = `<span>${tr('coopBanner', state.coopFound, state.coopGoal, left)}</span><span style="display:flex;align-items:center;gap:6px;">${state.is3D ? '🗼' : ''}${state.fogEnabled ? '🔦' : ''}${state.spellsEnabled ? '🪄' : ''}${tiltHtml}</span>`;
           banner.classList.remove('hidden');
         } else if (rs === 'rush') {
-          banner.innerHTML = `<span>${tr('rushBanner', state.rushGoal)}</span><span>${state.fogEnabled ? '🔦' : ''} ${state.spellsEnabled ? '🪄' : ''}</span>`;
+          banner.innerHTML = `<span>${tr('rushBanner', state.rushGoal)}</span><span style="display:flex;align-items:center;gap:6px;">${state.is3D ? '🗼' : ''}${state.fogEnabled ? '🔦' : ''}${state.spellsEnabled ? '🪄' : ''}${tiltHtml}</span>`;
           banner.classList.remove('hidden');
-        } else if (state.fogEnabled || state.spellsEnabled) {
-          banner.innerHTML = `<span>${state.fogEnabled ? tr('modFog') : ''} ${state.spellsEnabled ? tr('modSpells') : ''}</span>`;
+        } else if (state.is3D || state.fogEnabled || state.spellsEnabled) {
+          const labels = [state.is3D ? tr('mod3D') : '', state.fogEnabled ? tr('modFog') : '', state.spellsEnabled ? tr('modSpells') : ''].filter(Boolean).join(' · ');
+          banner.innerHTML = `<span>${labels}</span>${tiltHtml}`;
           banner.classList.remove('hidden');
         } else {
           banner.classList.add('hidden');
+        }
+        const tiltBtn = document.getElementById('btn-toggle-tilt');
+        if (tiltBtn) {
+          tiltBtn.addEventListener('click', () => {
+            tilt3D = !tilt3D;
+            renderBoard();
+            renderSidePanel();
+          });
         }
 
         const phaseBadge = document.getElementById('phase-badge');
@@ -2943,19 +3094,30 @@
           btnStay.classList.add('hidden');
         }
 
-        // Magic Spells Bar
+        // Magic Spells & 3D Wing Rune Bar
         const spellsPanel = document.getElementById('spells-panel');
-        if (state.spellsEnabled && cardOwner && !cardOwner.isAI) {
+        if ((state.spellsEnabled || state.is3D) && cardOwner && !cardOwner.isAI) {
           spellsPanel.classList.remove('hidden');
-          const sp = cardOwner.spells || { wall_pass: 0, double_shift: 0, swap: 0 };
+          const sp = cardOwner.spells || { wall_pass: 0, double_shift: 0, swap: 0, fly: 0 };
           const canCast = state.phase === 'MOVE' && myTurnNow;
+
+          const bFly = document.getElementById('btn-spell-fly');
+          const bWall = document.getElementById('btn-spell-wall');
+          const bDouble = document.getElementById('btn-spell-double');
+          const bSwap = document.getElementById('btn-spell-swap');
+
+          bFly.classList.toggle('hidden', !state.is3D);
+          bWall.classList.toggle('hidden', !state.spellsEnabled);
+          bDouble.classList.toggle('hidden', !state.spellsEnabled);
+          bSwap.classList.toggle('hidden', !state.spellsEnabled);
+
+          document.getElementById('cnt-spell-fly').textContent = `x${sp.fly || 0}`;
           document.getElementById('cnt-spell-wall').textContent = `x${sp.wall_pass || 0}`;
           document.getElementById('cnt-spell-double').textContent = `x${sp.double_shift || 0}`;
           document.getElementById('cnt-spell-swap').textContent = `x${sp.swap || 0}`;
 
-          const bWall = document.getElementById('btn-spell-wall');
-          const bDouble = document.getElementById('btn-spell-double');
-          const bSwap = document.getElementById('btn-spell-swap');
+          bFly.disabled = !canCast || !sp.fly || state.activeFly;
+          bFly.classList.toggle('spell-active', Boolean(state.activeFly));
           bWall.disabled = !canCast || !sp.wall_pass || state.activeWallPass;
           bWall.classList.toggle('spell-active', Boolean(state.activeWallPass));
           bDouble.disabled = !canCast || !sp.double_shift;
@@ -3072,6 +3234,7 @@
         document.getElementById('offline-setup-panel').classList.toggle('hidden', config.mode === 'online');
 
         document.querySelectorAll('.ruleset-opt').forEach(b => b.classList.toggle('selected', b.dataset.ruleset === config.ruleset));
+        document.getElementById('toggle-offline-3d').classList.toggle('selected', Boolean(config.is3D));
         document.getElementById('toggle-offline-spells').classList.toggle('selected', Boolean(config.spellsEnabled));
         document.getElementById('toggle-offline-fog').classList.toggle('selected', Boolean(config.fogEnabled));
 
@@ -3097,6 +3260,7 @@
       document.getElementById('mode-solo').addEventListener('click', () => { config.mode = 'solo'; syncSetupUI(); });
       document.getElementById('mode-pass').addEventListener('click', () => { config.mode = 'pass'; syncSetupUI(); });
       document.querySelectorAll('.ruleset-opt').forEach(b => b.addEventListener('click', () => { config.ruleset = b.dataset.ruleset; syncSetupUI(); }));
+      document.getElementById('toggle-offline-3d').addEventListener('click', () => { config.is3D = !config.is3D; syncSetupUI(); });
       document.getElementById('toggle-offline-spells').addEventListener('click', () => { config.spellsEnabled = !config.spellsEnabled; syncSetupUI(); });
       document.getElementById('toggle-offline-fog').addEventListener('click', () => { config.fogEnabled = !config.fogEnabled; syncSetupUI(); });
       document.querySelectorAll('.pcount-opt').forEach(b => b.addEventListener('click', () => { config.playerCount = Number(b.dataset.players); syncSetupUI(); }));
@@ -3132,6 +3296,10 @@
       document.getElementById('lobby-rs-classic').addEventListener('click', () => sendOnline({ type: 'set_config', ruleset: 'classic' }));
       document.getElementById('lobby-rs-rush').addEventListener('click', () => sendOnline({ type: 'set_config', ruleset: 'rush' }));
       document.getElementById('lobby-rs-coop').addEventListener('click', () => sendOnline({ type: 'set_config', ruleset: 'coop' }));
+      document.getElementById('lobby-mod-3d').addEventListener('click', () => {
+        const cur = Boolean(lastLobbyRoom?.config?.is3D);
+        sendOnline({ type: 'set_config', is3D: !cur });
+      });
       document.getElementById('lobby-mod-spells').addEventListener('click', () => {
         const cur = Boolean(lastLobbyRoom?.config?.spellsEnabled);
         sendOnline({ type: 'set_config', spellsEnabled: !cur });
@@ -3146,7 +3314,8 @@
       document.getElementById('lobby-diff-smart').addEventListener('click', () => sendOnline({ type: 'set_config', aiDiff: 'smart' }));
       document.getElementById('btn-lobby-start').addEventListener('click', () => sendOnline({ type: 'start_game' }));
 
-      // Magic Spell buttons
+      // Magic Spell & 3D Wing Rune buttons
+      document.getElementById('btn-spell-fly').addEventListener('click', () => useSpell('fly'));
       document.getElementById('btn-spell-wall').addEventListener('click', () => useSpell('wall_pass'));
       document.getElementById('btn-spell-double').addEventListener('click', () => useSpell('double_shift'));
       document.getElementById('btn-spell-swap').addEventListener('click', () => {
@@ -3215,6 +3384,7 @@
         setT('#btn-rot-right', 'btnRotRight');
         setT('#btn-copy-invite-small', 'btnCopySmall');
         setT('#spells-title', 'spellsTitle');
+        setT('#lbl-spell-fly', 'spellFly');
         setT('#lbl-spell-wall', 'spellWall');
         setT('#lbl-spell-double', 'spellDouble');
         setT('#lbl-spell-swap', 'spellSwap');
@@ -3228,6 +3398,8 @@
         setT('[data-ruleset="rush"] .opt-desc', 'rsRushDesc');
         setT('[data-ruleset="coop"] .opt-title', 'rsCoop');
         setT('[data-ruleset="coop"] .opt-desc', 'rsCoopDesc');
+        setT('#toggle-offline-3d .opt-title', 'mod3D');
+        setT('#toggle-offline-3d .opt-desc', 'mod3DDesc');
         setT('#toggle-offline-spells .opt-title', 'modSpells');
         setT('#toggle-offline-spells .opt-desc', 'modSpellsDesc');
         setT('#toggle-offline-fog .opt-title', 'modFog');
@@ -3235,6 +3407,7 @@
         setT('#lobby-rs-classic', 'rsClassic');
         setT('#lobby-rs-rush', 'rsRush');
         setT('#lobby-rs-coop', 'rsCoop');
+        setT('#lobby-mod-3d', 'mod3D');
         setT('#lobby-mod-spells', 'modSpells');
         setT('#lobby-mod-fog', 'modFog');
         setT('#btn-copy-invite', 'btnCopyInvite');

@@ -112,10 +112,16 @@ export function shuffle(arr) {
 export function generateBoardAndSpare() {
   const board = Array.from({ length: 7 }, () => Array(7).fill(null));
   for (const ft of FIXED_TILES) {
+    // Corners are always Ground (0); inner fixed tiles have varied tower heights (1 or 2)
+    let h = 0;
+    if (ft.startCorner === undefined) {
+      h = (ft.r === 2 || ft.r === 4) && (ft.c === 2 || ft.c === 4) ? 2 : 1;
+    }
     board[ft.r][ft.c] = {
       type: ft.type,
       rot: ft.rot,
       fixed: true,
+      h,
       treasure: ft.treasure || null,
       startCorner: ft.startCorner !== undefined ? ft.startCorner : null
     };
@@ -128,8 +134,16 @@ export function generateBoardAndSpare() {
     if (!t.fixed) movablePool.push({ type: t.tileType, fixed: false, treasure: t.id });
   }
 
-  const shuffledMovable = shuffle(movablePool).map(tile => ({
+  // Balanced tower heights across the 34 movable tiles: 12x 0F, 14x 1F, 8x 2F
+  const heights = shuffle([
+    ...Array(12).fill(0),
+    ...Array(14).fill(1),
+    ...Array(8).fill(2)
+  ]);
+
+  const shuffledMovable = shuffle(movablePool).map((tile, i) => ({
     ...tile,
+    h: heights[i] ?? 1,
     rot: Math.floor(Math.random() * 4),
     startCorner: null
   }));
@@ -193,7 +207,18 @@ export function simulateShift(board, spare, players, arrowId) {
   };
 }
 
-export function computeReachable(board, startR, startC, allowWallPass = false) {
+export function computeReachable(board, startR, startC, opts = false) {
+  const allowWallPass = typeof opts === 'boolean' ? opts : Boolean(opts?.allowWallPass);
+  const is3D = typeof opts === 'object' && Boolean(opts?.is3D);
+  const allowFly = typeof opts === 'object' && Boolean(opts?.allowFly);
+
+  const canStepHeight = (r1, c1, r2, c2) => {
+    if (!is3D || allowFly) return true;
+    const h1 = board[r1][c1].h || 0;
+    const h2 = board[r2][c2].h || 0;
+    return Math.abs(h1 - h2) <= 1;
+  };
+
   if (!allowWallPass) {
     const visited = new Map();
     const queue = [{ r: startR, c: startC, path: [{ r: startR, c: startC }] }];
@@ -213,6 +238,7 @@ export function computeReachable(board, startR, startC, allowWallPass = false) {
 
         const nextOpen = getOpenings(board[nr][nc].type, board[nr][nc].rot);
         if (!nextOpen[(d + 2) % 4]) continue;
+        if (!canStepHeight(cur.r, cur.c, nr, nc)) continue;
 
         const nextPath = [...cur.path, { r: nr, c: nc }];
         visited.set(key, nextPath);
@@ -237,6 +263,7 @@ export function computeReachable(board, startR, startC, allowWallPass = false) {
       const nr = cur.r + DIRS[d].dr;
       const nc = cur.c + DIRS[d].dc;
       if (nr < 0 || nr >= 7 || nc < 0 || nc >= 7) continue;
+      if (!canStepHeight(cur.r, cur.c, nr, nc)) continue;
 
       const nextOpen = getOpenings(board[nr][nc].type, board[nr][nc].rot);
       const isOpen = curOpen[d] && nextOpen[(d + 2) % 4];
@@ -290,6 +317,7 @@ export function findTargetCoords(board, player, modeContext = null) {
 
 export function chooseBestAIMove(board, spare, players, playerIdx, forbiddenArrowId, difficulty = 'smart', modeContext = null) {
   const candidates = [];
+  const is3D = Boolean(modeContext?.is3D);
 
   for (const arrow of PUSH_ARROWS) {
     if (arrow.id === forbiddenArrowId) continue;
@@ -299,7 +327,7 @@ export function chooseBestAIMove(board, spare, players, playerIdx, forbiddenArro
       const testSpare = { ...spare, rot };
       const sim = simulateShift(board, testSpare, players, arrow.id);
       const simAI = sim.players[playerIdx];
-      const reach = computeReachable(sim.board, simAI.r, simAI.c, false);
+      const reach = computeReachable(sim.board, simAI.r, simAI.c, { is3D });
       const target = findTargetCoords(sim.board, simAI, modeContext);
 
       let bestCell = { r: simAI.r, c: simAI.c };
@@ -342,7 +370,7 @@ export function chooseBestAIMove(board, spare, players, playerIdx, forbiddenArro
 }
 
 export function chooseBestReachableCell(board, player, difficulty = 'smart', modeContext = null) {
-  const reach = computeReachable(board, player.r, player.c, false);
+  const reach = computeReachable(board, player.r, player.c, { is3D: Boolean(modeContext?.is3D) });
   const target = findTargetCoords(board, player, modeContext);
   let bestCell = { r: player.r, c: player.c };
   let bestScore = -1e9;

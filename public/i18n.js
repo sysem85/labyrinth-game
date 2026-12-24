@@ -201,7 +201,12 @@ window.LabyrinthI18n = (() => {
       coopLoseDesc: (found, goal) => `團隊已搵到 ${found} / ${goal} 件寶物，一齊再挑戰一次啦！`,
       rushScore: (s, g) => `${s} / ${g} 分`,
       coopHomeOk: '🏰 已返城堡',
-      coopHomeWait: '🏃 返緊去'
+      coopHomeWait: '🏃 返緊去',
+      mod3D: '🗼 3D 立體高塔',
+      mod3DDesc: '高低塔（只可升/降 1 層）',
+      spellFly: '🪽 飛翔符咒',
+      tilt3D: '📐 3D 視角',
+      tilt2D: '🗺️ 平面視角'
     },
     en: {
       appTitle: 'Labyrinth',
@@ -378,7 +383,12 @@ window.LabyrinthI18n = (() => {
       coopLoseDesc: (found, goal) => `Your team found ${found} / ${goal} treasures. Try again together!`,
       rushScore: (s, g) => `${s} / ${g} pts`,
       coopHomeOk: '🏰 Safe Home',
-      coopHomeWait: '🏃 Heading Home'
+      coopHomeWait: '🏃 Heading Home',
+      mod3D: '🗼 3D Towers',
+      mod3DDesc: 'Climb 1 floor at a time',
+      spellFly: '🪽 Magic Wings',
+      tilt3D: '📐 3D Tilt',
+      tilt2D: '🗺️ Flat View'
     }
   };
 
