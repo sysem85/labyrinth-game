@@ -2,9 +2,18 @@
 <html lang="zh-HK">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>變幻迷宮 Labyrinth — 單人 / 本機 / 多人連線</title>
   <meta name="description" content="Ravensburger 經典桌遊《變幻迷宮》網頁版，支援單人對戰 AI、本機多人及 Cloudflare 實時多人連線（支援斷線 AI 接管與重連）。" />
+  <meta name="theme-color" content="#1d243b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="變幻迷宮" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <style>
     :root {
       --bg: #14192b;
@@ -998,7 +1007,9 @@
   <header class="site-header">
     <div class="header-inner">
       <div class="brand">
-        <div class="brand-icon" aria-hidden="true">🧭</div>
+        <div class="brand-icon" style="padding:0; overflow:hidden;" aria-hidden="true">
+          <img src="./icons/icon-192.png" alt="" style="width:100%; height:100%; object-fit:cover; display:block;" />
+        </div>
         <div>
           <h1 class="brand-title">變幻迷宮 Labyrinth</h1>
           <p id="header-subtitle" class="brand-sub">單人 vs AI · 本機多人 · 多人連線</p>
@@ -1008,6 +1019,7 @@
       <div class="header-actions">
         <span id="room-pill" class="pill pill-live hidden">🌐 房號: ----</span>
         <span id="phase-badge" class="pill">準備開局</span>
+        <button id="btn-install-pwa" type="button" class="btn hidden" title="安裝到手機／桌面">📲 安裝 App</button>
         <button id="btn-lang" type="button" class="btn" title="切換中文 / English">🌐 EN</button>
         <button id="btn-theme" type="button" class="btn" title="切換深色／淺色主題">☀️ 淺色</button>
         <button id="btn-sound" type="button" class="btn" title="開關音效">🔊 音效</button>
@@ -3350,6 +3362,36 @@
           connectOnlineRoom(urlRoom, saved.name);
         }
       }
+
+      // PWA Service Worker registration & 1-tap Install prompt
+      if (!isFileProto && 'serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch(() => {});
+        });
+      }
+
+      let deferredInstallPrompt = null;
+      const installBtn = document.getElementById('btn-install-pwa');
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        if (installBtn) {
+          installBtn.textContent = I18n && I18n.getLang() === 'en' ? '📲 Install App' : '📲 安裝 App';
+          installBtn.classList.remove('hidden');
+        }
+      });
+      if (installBtn) {
+        installBtn.addEventListener('click', async () => {
+          if (!deferredInstallPrompt) return;
+          deferredInstallPrompt.prompt();
+          await deferredInstallPrompt.userChoice;
+          deferredInstallPrompt = null;
+          installBtn.classList.add('hidden');
+        });
+      }
+      window.addEventListener('appinstalled', () => {
+        if (installBtn) installBtn.classList.add('hidden');
+      });
     })();
   </script>
 </body>
